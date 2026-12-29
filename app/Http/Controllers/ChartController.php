@@ -14,12 +14,14 @@ namespace App\Http\Controllers;
 
 use App\Services\Chart\ChartService;
 use App\Http\Requests\Chart\ShowChartRequest;
+use App\Http\Requests\Chart\ShowEntityTotalsRequest;
 use App\Http\Requests\Chart\ShowForecastRequest;
 use App\Http\Requests\Chart\ShowProjectAnalyticsRequest;
 use App\Http\Requests\Chart\ShowProjectBurnUpRequest;
 use App\Http\Requests\Chart\ShowCalculatedFieldRequest;
 use App\Models\Project;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 
 class ChartController extends BaseController
 {
@@ -96,6 +98,32 @@ class ChartController extends BaseController
         ), 200);
     }
 
+    /**
+     * Per currency totals for the records of an entity list.
+     *
+     * Scoped like the list itself (BaseController::listResponse) rather than
+     * the dashboard, so the totals agree with the records the user can list.
+     *
+     * @param ShowEntityTotalsRequest $request
+     */
+    public function entity_totals(ShowEntityTotalsRequest $request)
+    {
+        /** @var \App\Models\User auth()->user() */
+        $user = auth()->user();
+        $entity = $request->input('entity');
+
+        if ($entity == 'clients' && $user->hasExcludedPermissions($this->client_excludable_permissions, $this->client_excludable_overrides)) {
+            return response()->json(['message' => ctrans('texts.access_denied')], 403);
+        }
+
+        // Users without view_{entity} see only the records they created or are assigned to
+        $view_all = $user->hasPermission('view_' . Str::singular($entity));
+
+        $cs = new ChartService($user->company(), $user, $view_all);
+
+        return response()->json(['data' => (object) $cs->entity_totals($entity)], 200);
+    }
+
     public function analytics_summary(ShowChartRequest $request)
     {
         /** @var \App\Models\User auth()->user() */
@@ -107,7 +135,7 @@ class ChartController extends BaseController
         $all_time = $request->input('date_range') === 'all_time';
         $cacheKey = "analytics_summary:{$user->company()->id}:{$user->id}:{$start}:{$end}:" . (int) $all_time;
 
-        $data = Cache::remember($cacheKey, (int)0, function () use ($user, $admin_equivalent_permissions, $start, $end, $all_time) {
+        $data = Cache::remember($cacheKey, (int) 0, function () use ($user, $admin_equivalent_permissions, $start, $end, $all_time) {
             $cs = new ChartService($user->company(), $user, $admin_equivalent_permissions);
             return $cs->analytics_summary($start, $end, $all_time);
         });
@@ -126,7 +154,7 @@ class ChartController extends BaseController
         $all_time = $request->input('date_range') === 'all_time';
         $cacheKey = "analytics_totals:{$user->company()->id}:{$user->id}:{$start}:{$end}:" . (int) $all_time;
 
-        $data = Cache::remember($cacheKey, (int)0, function () use ($user, $admin_equivalent_permissions, $start, $end, $all_time) {
+        $data = Cache::remember($cacheKey, (int) 0, function () use ($user, $admin_equivalent_permissions, $start, $end, $all_time) {
             $cs = new ChartService($user->company(), $user, $admin_equivalent_permissions);
             return $cs->analytics_totals($start, $end, $all_time);
         });
@@ -146,7 +174,7 @@ class ChartController extends BaseController
         $all_time = $request->input('date_range') === 'all_time';
         $cacheKey = "cashflow_forecast:{$user->company()->id}:{$user->id}:{$start}:{$end}:{$bucket}:" . (int) $all_time;
 
-        $data = Cache::remember($cacheKey, (int)0, function () use ($user, $admin_equivalent_permissions, $start, $end, $bucket, $all_time) {
+        $data = Cache::remember($cacheKey, (int) 0, function () use ($user, $admin_equivalent_permissions, $start, $end, $bucket, $all_time) {
             $cs = new ChartService($user->company(), $user, $admin_equivalent_permissions);
             return $cs->cashflow_forecast($start, $end, $bucket, $all_time);
         });
@@ -162,7 +190,7 @@ class ChartController extends BaseController
 
         $cacheKey = "client_payment_analytics:{$user->company()->id}:{$user->id}";
 
-        $data = Cache::remember($cacheKey, (int)0, function () use ($user, $admin_equivalent_permissions) {
+        $data = Cache::remember($cacheKey, (int) 0, function () use ($user, $admin_equivalent_permissions) {
             $cs = new ChartService($user->company(), $user, $admin_equivalent_permissions);
             return $cs->client_payment_analytics();
         });

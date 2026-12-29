@@ -61,6 +61,8 @@ class UpdateTaskRequest extends Request
             $rules['project_id'] = 'bail|required|exists:projects,id,company_id,' . $user->company()->id . ',is_deleted,0';
         }
 
+        $rules['status_id'] = 'bail|sometimes|nullable|integer|exists:task_statuses,id,company_id,' . $user->company()->id . ',is_deleted,0';
+
         $rules['hash'] = 'bail|sometimes|string|nullable';
         $rules['due_date'] = 'bail|sometimes|nullable|date:Y-m-d';
         $rules['estimated_duration'] = 'bail|sometimes|nullable|integer|min:0';
@@ -131,11 +133,11 @@ class UpdateTaskRequest extends Request
     public function withValidator($validator)
     {
 
-        if ($validator->errors()->isNotEmpty()) {
-            return;
-        }
-        
+
         $validator->after(function ($validator) {
+            if ($validator->errors()->isNotEmpty()) {
+                return;
+            }
 
             //prevent locked tasks from updating
             if ($this->task->invoice_id && $this->task->company->invoice_task_lock) {

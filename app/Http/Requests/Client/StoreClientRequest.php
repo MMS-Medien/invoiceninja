@@ -15,6 +15,7 @@ namespace App\Http\Requests\Client;
 use App\DataMapper\ClientSettings;
 use App\DataMapper\CompanySettings;
 use App\Http\Requests\Request;
+use App\Http\ValidationRules\EInvoice\ValidClientScheme;
 use App\Http\ValidationRules\Ninja\CanStoreClientsRule;
 use App\Http\ValidationRules\ValidClientGroupSettingsRule;
 use App\Models\Client;
@@ -52,11 +53,17 @@ class StoreClientRequest extends Request
         $rules['file.*'] = $this->fileValidation();
         $rules['documents'] = 'bail|sometimes|array';
         $rules['documents.*'] = $this->fileValidation();
+        $rules['e_invoice'] = ['sometimes','nullable', new ValidClientScheme()];
 
         /* Ensure we have a client name, and that all emails are unique*/
         //$rules['name'] = 'required|min:1';
         $rules['settings'] = new ValidClientGroupSettingsRule();
+        $rules['settings.invoice_filename_pattern'] = 'sometimes|nullable|string|max:150';
+        $rules['settings.quote_filename_pattern'] = 'sometimes|nullable|string|max:150';
+        $rules['settings.credit_filename_pattern'] = 'sometimes|nullable|string|max:150';
+        $rules['settings.purchase_order_filename_pattern'] = 'sometimes|nullable|string|max:150';
         $rules['contacts'] = 'bail|array';
+        $rules['contacts.*.id'] = ['bail','nullable','sometimes', Rule::exists('client_contacts', 'id')->where('company_id', $user->company()->id)];
         $rules['contacts.*.email'] = 'bail|nullable|distinct|sometimes|email';
         $rules['contacts.*.password'] = [
             'bail',
@@ -83,7 +90,7 @@ class StoreClientRequest extends Request
         $rules['number'] = ['sometimes', 'nullable', 'bail', Rule::unique('clients')->where('company_id', $user->company()->id)];
         $rules['country_id'] = 'integer|nullable|exists:countries,id';
         $rules['group_settings_id'] = ['bail','nullable','sometimes', Rule::exists('group_settings', 'id')->where('company_id', $user->company()->id)];
-        
+
         $rules['custom_value1'] = ['bail','nullable','sometimes',function ($attribute, $value, $fail) {
             if (is_array($value)) {
                 $fail("The $attribute must not be an array.");
@@ -106,17 +113,19 @@ class StoreClientRequest extends Request
         }];
 
         $rules['settings.currency_id'] = 'required|exists:currencies,id';
-
+        $rules['settings.reset_counter_date'] = 'sometimes|nullable|date_format:Y-m-d';
+        
         return $this->globalRules($rules);
     }
 
     public function withValidator($validator)
     {
-        if ($validator->errors()->isNotEmpty()) {
-            return;
-        }
-        
+
+
         $validator->after(function ($validator) {
+            if ($validator->errors()->isNotEmpty()) {
+                return;
+            }
 
             $user = auth()->user();
             $company = $user->company();
@@ -246,7 +255,12 @@ class StoreClientRequest extends Request
         $user = auth()->user();
 
         $settings = is_array($settings) ? (object) $settings : $settings;
+
         unset($settings->pdf_variables);
+        
+        if (isset($settings->email_signature) && is_string($settings->email_signature)) {
+            $settings->email_signature = \App\Services\Pdf\Purify::clean($settings->email_signature, true);
+        }
 
         if (! $user->company()->account->isFreeHostedClient()) {
             return (array) $settings;

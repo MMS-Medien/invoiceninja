@@ -27,13 +27,13 @@ class UpdateCompanyUserRequest extends Request
     public function authorize(): bool
     {
         /** @var \App\Models\User $auth_user */
-        
+
         $auth_user = auth()->user();
-        
+
         if ($auth_user->id == $this->user->id) {
             return true;
         }
-    
+
         return $auth_user->isAdmin()
             && $this->user->company_users()->where('company_id', $auth_user->companyId())->exists()
             && (!$this->user->hasOwnerFlag() || $auth_user->isOwner());
@@ -43,7 +43,7 @@ class UpdateCompanyUserRequest extends Request
     public function rules()
     {
         return [
-            'company_user' => 'required|array'
+            'company_user' => 'required|array',
         ];
     }
 
@@ -53,6 +53,10 @@ class UpdateCompanyUserRequest extends Request
 
         if (isset($input['company_user']['user'])) {
             unset($input['company_user']['user']);
+        }
+
+        if (isset($input['company_user']['account_id'])) {
+            unset($input['company_user']['account_id']);
         }
 
         $this->replace($input);

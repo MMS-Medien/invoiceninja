@@ -171,6 +171,36 @@ class CrossCompanyAccessTest extends TestCase
 
     }
 
+    public function testCrossCompanyTestCompanyGatewayDenied(): void
+    {
+        $cg = CompanyGatewayFactory::create($this->company->id, $this->user->id);
+        $cg->gateway_key = 'd14dd26a37cecc30fdd65700bfb55b23';
+        $cg->save();
+
+        $response = $this->withHeaders([
+            'X-API-SECRET' => config('ninja.api_secret'),
+            'X-API-TOKEN' => $this->other_token,
+        ])->post('/api/v1/company_gateways/' . $this->encodePrimaryKey($cg->id) . '/test');
+
+        $response->assertStatus(403);
+        $this->test_account->delete();
+    }
+
+    public function testCrossCompanyImportCompanyGatewayCustomersDenied(): void
+    {
+        $cg = CompanyGatewayFactory::create($this->company->id, $this->user->id);
+        $cg->gateway_key = 'd14dd26a37cecc30fdd65700bfb55b23';
+        $cg->save();
+
+        $response = $this->withHeaders([
+            'X-API-SECRET' => config('ninja.api_secret'),
+            'X-API-TOKEN' => $this->other_token,
+        ])->post('/api/v1/company_gateways/' . $this->encodePrimaryKey($cg->id) . '/import_customers');
+
+        $response->assertStatus(403);
+        $this->test_account->delete();
+    }
+
     public function testCrossCompanyShowWebhookDenied(): void
     {
         $webhook = new Webhook();
@@ -507,8 +537,7 @@ class CrossCompanyAccessTest extends TestCase
             'X-API-TOKEN' => $this->other_token,
         ])->postJson('/api/v1/task_statuses/bulk', $data);
 
-        $arr = $response->json();
-        $this->assertCount(0, $arr['data']);
+        $response->assertUnprocessable()->assertJsonValidationErrors('ids');
         $this->test_account->delete();
 
     }
@@ -615,8 +644,7 @@ class CrossCompanyAccessTest extends TestCase
             'X-API-TOKEN' => $this->other_token,
         ])->postJson('/api/v1/tasks/bulk', $data);
 
-        $arr = $response->json();
-        $this->assertCount(0, $arr['data']);
+        $response->assertUnprocessable()->assertJsonValidationErrors('ids');
         $this->test_account->delete();
 
     }
@@ -633,8 +661,7 @@ class CrossCompanyAccessTest extends TestCase
             'X-API-TOKEN' => $this->other_token,
         ])->postJson('/api/v1/projects/bulk', $data);
 
-        $arr = $response->json();
-        $this->assertCount(0, $arr['data']);
+        $response->assertUnprocessable()->assertJsonValidationErrors('ids');
         $this->test_account->delete();
 
     }
@@ -702,13 +729,14 @@ class CrossCompanyAccessTest extends TestCase
             'action' => 'archive',
         ];
 
+        $this->assertNotNull($this->payment->id);
+
         $response = $this->withHeaders([
             'X-API-SECRET' => config('ninja.api_secret'),
             'X-API-TOKEN' => $this->other_token,
         ])->postJson('/api/v1/payments/bulk', $data);
 
-        $arr = $response->json();
-        $this->assertCount(0, $arr['data']);
+        $response->assertUnprocessable()->assertJsonValidationErrors('ids');
         $this->test_account->delete();
 
     }
@@ -817,8 +845,7 @@ class CrossCompanyAccessTest extends TestCase
             'X-API-TOKEN' => $this->other_token,
         ])->postJson('/api/v1/recurring_quotes/bulk', $data);
 
-        $arr = $response->json();
-        $this->assertCount(0, $arr['data']);
+        $response->assertUnprocessable()->assertJsonValidationErrors('ids');
         $this->test_account->delete();
 
     }

@@ -114,12 +114,12 @@ class TaskStatusController extends BaseController
 
     /**
      * @param EditTaskStatusRequest $request
-     * @param TaskStatus $payment
+     * @param TaskStatus $task_status
      * @return Response| \Illuminate\Http\JsonResponse|mixed
      */
-    public function edit(EditTaskStatusRequest $request, TaskStatus $payment)
+    public function edit(EditTaskStatusRequest $request, TaskStatus $task_status)
     {
-        return $this->itemResponse($payment);
+        return $this->itemResponse($task_status);
     }
 
     /**
@@ -167,18 +167,23 @@ class TaskStatusController extends BaseController
      */
     public function bulk(ActionTaskStatusRequest $request)
     {
+        /** @var \App\Models\User $user */
+        $user = auth()->user();
         $action = $request->input('action');
-
         $ids = $request->input('ids');
 
-        TaskStatus::withTrashed()
-                ->company()
-                ->whereIn('id', $this->transformKeys($ids))
-                ->cursor()
-                ->each(function ($task_status, $key) use ($action) {
-                    $this->task_status_repo->{$action}($task_status);
-                });
+        $task_statuses = TaskStatus::withTrashed()->company()->whereIn('id', $ids)->get();
 
-        return $this->listResponse(TaskStatus::withTrashed()->company()->whereIn('id', $this->transformKeys($ids)));
+        $not_edit_authorized = $task_statuses->filter(function ($task_status) use ($user) {
+            return $user->cannot('edit', $task_status);
+        });
+
+        if ($not_edit_authorized->isEmpty()) {
+            $task_statuses->each(function ($task_status) use ($action) {
+                $this->task_status_repo->{$action}($task_status);
+            });
+        }
+
+        return $this->listResponse(TaskStatus::withTrashed()->company()->whereIn('id', $ids));
     }
 }

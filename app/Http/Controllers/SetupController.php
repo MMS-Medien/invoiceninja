@@ -19,7 +19,6 @@ use App\Jobs\Account\CreateAccount;
 use App\Jobs\Util\SchedulerCheck;
 use App\Jobs\Util\VersionCheck;
 use App\Models\Account;
-use App\Utils\CurlUtils;
 use App\Utils\Ninja;
 use App\Utils\SystemHealth;
 use App\Utils\Traits\AppSetup;
@@ -66,9 +65,9 @@ class SetupController extends Controller
         try {
             $check = SystemHealth::check(false, false);
 
-             if($check['simple_db_check'] && Schema::hasTable('accounts') && $account = Account::first()){
+            if ($check['simple_db_check'] && Schema::hasTable('accounts') && $account = Account::first()) {
                 return redirect('/');
-             }
+            }
 
         } catch (Exception $e) {
             nlog(['message' => $e->getMessage(), 'action' => 'SetupController::doSetup()']);

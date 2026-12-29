@@ -12,8 +12,11 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\AppLinksController;
+use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Env;
+use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
 
 /**
@@ -21,7 +24,7 @@ use Tests\TestCase;
  * silently in production: Android and Apple simply decline to verify, and the
  * links go on opening in a browser as though the feature had never shipped.
  *
- * @see \App\Http\Controllers\AppLinksController
+ * @see AppLinksController
  */
 class AppLinksTest extends TestCase
 {
@@ -39,6 +42,10 @@ class AppLinksTest extends TestCase
 
     public function testAssetLinksIsJsonAndNamesTheApp()
     {
+        // As on hosted: the passkey relying party is REACT_URL's host, which
+        // this server does not answer for.
+        config(['ninja.react_url' => 'https://app.example.com']);
+
         $response = $this->get('.well-known/assetlinks.json');
 
         $response->assertStatus(200);
@@ -53,6 +60,31 @@ class AppLinksTest extends TestCase
             $statement['target']['package_name']
         );
         $this->assertIsArray($statement['target']['sha256_cert_fingerprints']);
+    }
+
+    public function testThePasskeyRelyingPartyLetsTheAppUseItsCredentials(): void
+    {
+        // get_login_creds is what lets Android's Credential Manager offer the
+        // app this host's passkeys.
+        config(['ninja.react_url' => 'https://billing.example.com']);
+
+        $this->get('https://billing.example.com/.well-known/assetlinks.json')
+            ->assertOk()
+            ->assertJsonPath('0.relation', [
+                'delegate_permission/common.handle_all_urls',
+                'delegate_permission/common.get_login_creds',
+            ]);
+    }
+
+    public function testNoOtherHostDelegatesItsCredentialsToTheApp(): void
+    {
+        // A client-portal host, or a hosted APP_URL whose relying party is
+        // REACT_URL's host: nothing there is the app's to sign in with.
+        config(['ninja.react_url' => 'https://billing.example.com']);
+
+        $this->get('https://portal.example.com/.well-known/assetlinks.json')
+            ->assertOk()
+            ->assertJsonPath('0.relation', ['delegate_permission/common.handle_all_urls']);
     }
 
     public function testDefaultAssetLinksTrustsPlayAndFdroidSigningCertificates(): void
@@ -167,7 +199,15 @@ class AppLinksTest extends TestCase
 
     public function testBridgeRejectsAPathTheRouteConstraintForbids()
     {
-        $this->get('app/../../etc/passwd')->assertStatus(404);
+        $this->get('app/invoices/Opnel5aKBz.pdf')->assertNotFound();
+    }
+
+    public function testBridgeRouteRejectsParentDirectorySegments(): void
+    {
+        // With cached routes Symfony rejects ".." before checking the bridge constraint.
+        $bridge = Route::getRoutes()->getByAction(AppLinksController::class.'@bridge');
+
+        $this->assertFalse($bridge->matches(Request::create('/app/../../etc/passwd')));
     }
 
     public function testDesktopIsSentStraightOnRatherThanOfferedTheApp()

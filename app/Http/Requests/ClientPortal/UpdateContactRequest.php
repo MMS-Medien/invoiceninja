@@ -13,12 +13,9 @@
 namespace App\Http\Requests\ClientPortal;
 
 use App\Http\Requests\Request;
-use App\Utils\Traits\MakesHash;
 
 class UpdateContactRequest extends Request
 {
-    use MakesHash;
-
     /**
      * Determine if the user is authorized to make this request.
      *
@@ -26,15 +23,21 @@ class UpdateContactRequest extends Request
      */
     public function authorize(): bool
     {
-        return $this->encodePrimaryKey(auth()->user()->id) === request()->segment(3);
+        return $this->user('contact')?->is($this->route('client_contact')) ?? false;
     }
 
     public function rules()
     {
+        $contact = $this->user('contact');
+
         return [
             'first_name' => 'required',
             'last_name' => 'required',
-            'email' => 'required|email:rfc,dns|unique:client_contacts,email,' . auth()->user()->id,
+            'email' => [
+                'required',
+                'email:rfc',
+                $contact->uniqueEmailRule('email'),
+            ],
             'password' => 'sometimes|nullable|min:6|confirmed',
         ];
     }

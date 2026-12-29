@@ -135,6 +135,13 @@ class PayFastWebhookTest extends TestCase
             'client_id' => $this->client->id,
         ]);
 
+        $ii = \App\Models\InvoiceInvitation::factory()->create([
+            'company_id' => $this->company->id,
+            'user_id' => $this->user->id,
+            'client_contact_id' => $this->client->contacts()->first()->id,
+            'invoice_id' => $invoice->id,
+        ]);
+
         $data = [
             'amount_with_fee' => $amount,
             'invoices' => [['invoice_id' => $invoice->hashed_id, 'amount' => $amount]],
@@ -213,8 +220,17 @@ class PayFastWebhookTest extends TestCase
         $payment_hash = $this->makePaymentHash($hash);
 
         $fields = $this->itnFields($hash, '2000001');
+        $fields['ph'] = ['hash' => $hash];
+        $fields['client'] = ['id' => $this->client->id];
+        $fields['company_gateway'] = ['id' => $this->company_gateway->id];
 
         (new PaymentCompletedWebhook($fields, $this->company->company_key, $this->company_gateway->id))->handle();
+
+        $server_response = $payment_hash->fresh()->data->server_response;
+        $this->assertSame('2000001', $server_response->pf_payment_id);
+        foreach (['ph', 'client', 'company_gateway'] as $key) {
+            $this->assertObjectNotHasProperty($key, $server_response);
+        }
 
         $payment = Payment::where('transaction_reference', '2000001')->first();
         $this->assertNotNull($payment);

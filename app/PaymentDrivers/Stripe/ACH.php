@@ -42,24 +42,7 @@ class ACH implements LivewireMethodInterface
 {
     use MakesHash;
 
-    /** @var StripePaymentDriver */
-    public $stripe;
-
-    public function __construct(StripePaymentDriver $stripe)
-    {
-        $this->stripe = $stripe;
-    }
-
-    /**
-     * Authorize a bank account - requires microdeposit verification
-     */
-    // public function authorizeView(array $data)
-    // {
-    //     $data['gateway'] = $this->stripe;
-
-    //     return render('gateways.stripe.ach.authorize', array_merge($data));
-    // }
-
+    public function __construct(public StripePaymentDriver $stripe) {}
 
     /**
      * Instant Verification methods with fall back to microdeposits.
@@ -126,7 +109,11 @@ class ACH implements LivewireMethodInterface
                 throw new PaymentFailed('Unable to retrieve bank account details.');
             }
 
-            if ($payment_method->customer !== $setup_intent->customer) {
+            $pending_microdeposits = $setup_intent->status === 'requires_action'
+            && ($setup_intent->next_action->type ?? null) === 'verify_with_microdeposits';
+
+            if ($payment_method->customer !== $setup_intent->customer
+                && !($payment_method->customer === null && $pending_microdeposits)) {
                 throw new PaymentFailed('Stripe customer mismatch.');
             }
 
@@ -505,6 +492,10 @@ class ACH implements LivewireMethodInterface
     {
         $data = $this->paymentData($data);
 
+        if (!empty($data['ach_redirect_url'])) {
+            return redirect($data['ach_redirect_url']);
+        }
+
         if (!$data['authorized']) {
             $token = $data['tokens'][0];
             return redirect()->route('client.payment_methods.show', $token->hashed_id);
@@ -529,6 +520,13 @@ class ACH implements LivewireMethodInterface
 
     public function paymentIntentTokenBilling($amount, $description, $cgt, $client_present = true, ?string $mandate = null)
     {
+        if (
+            !$this->validatePaymentMethod($cgt)
+            || in_array($cgt->meta->state ?? null, ['unauthorized', 'pending'], true)
+        ) {
+            throw new PaymentFailed('ACH verification and authorization are required before payment.', 400);
+        }
+
         $this->stripe->init();
 
         $response = false;
@@ -616,7 +614,11 @@ class ACH implements LivewireMethodInterface
         $data = [
             'gateway_type_id' => $cgt->gateway_type_id,
             'payment_type' => PaymentType::ACH,
-            'transaction_reference' => $response->latest_charge ?? $response->charges->data[0]->id,
+            'transaction_reference' => array_values(array_filter([
+                data_get($response, 'latest_charge'),
+                data_get($response, 'charges.data.0.id'),
+                $response->id,
+            ])),
             'amount' => $amount,
         ];
 
@@ -632,6 +634,45 @@ class ACH implements LivewireMethodInterface
         }
 
         return $payment;
+    }
+
+    /** Reconcile bank eligibility when a stored verification action may be stale. */
+    public function validatePaymentMethod(ClientGatewayToken $token): bool
+    {
+        if (!isset($token->meta->next_action)) {
+            return true;
+        }
+
+        $this->stripe->init();
+
+        try {
+            $customer = $this->stripe->getCustomer($token->gateway_customer_reference);
+
+            if (!$customer || ($customer->deleted ?? false)) {
+                return false;
+            }
+
+            $payment_method = \Stripe\PaymentMethod::retrieve($token->token, $this->stripe->stripe_connect_auth);
+            $eligibility = new BankAccountEligibility($customer, $this->stripe->stripe_connect_auth, true);
+
+            if (!$eligibility->resolve($payment_method)) {
+                return false;
+            }
+        } catch (InvalidRequestException $e) {
+            if ($e->getStripeCode() === 'resource_missing') {
+                return false;
+            }
+
+            throw $e;
+        }
+
+        $meta = $token->meta;
+        $meta->state = 'authorized';
+        unset($meta->next_action);
+        $token->meta = $meta;
+        $token->save();
+
+        return true;
     }
 
     public function handlePaymentIntentResponse($request)
@@ -681,7 +722,11 @@ class ACH implements LivewireMethodInterface
 
             $this->storePaymentMethod($method, GatewayType::BANK_TRANSFER, $customer);
 
-            return $this->processPendingPayment($state, true);
+            return $this->processPendingPayment($state, true, array_values(array_filter([
+                $payment_intent->id,
+                data_get($payment_intent, 'latest_charge'),
+                data_get($payment_intent, 'charges.data.0.id'),
+            ])));
         }
 
         if ($response->next_action) {
@@ -732,29 +777,37 @@ class ACH implements LivewireMethodInterface
             ->where('client_id', $this->stripe->client->id)
             ->firstOrFail();
 
-        $state = [
-            'payment_method' => $request->payment_method_id,
-            'gateway_type_id' => $request->company_gateway_id,
-            'amount' => $this->stripe->convertToStripeAmount($request->amount, $this->stripe->client->currency()->precision, $this->stripe->client->currency()),
-            'currency' => $request->currency,
-            'customer' => $request->customer,
-        ];
+        if (
+            !$request->filled('setup_intent_id')
+            && (!$this->validatePaymentMethod($source)
+                || in_array($source->meta->state ?? null, ['unauthorized', 'pending'], true))
+        ) {
+            $next_action = $source->meta->next_action ?? null;
 
-        $state = array_merge($state, $request->all());
-        $state['source'] = $source->token;
+            if (is_string($next_action) && str_starts_with($next_action, 'https://')) {
+                return redirect($next_action);
+            }
+
+            throw new PaymentFailed('ACH verification and authorization are required before payment.', 400);
+        }
+
+        $state = array_filter([
+            ...$request->only(['amount', 'currency', 'customer']),
+            'payment_method' => $request->payment_method_id,
+            'gateway_type_id' => $source->gateway_type_id,
+            'source' => $source->token,
+        ], 'is_scalar');
 
         $this->stripe->payment_hash->data = array_merge((array) $this->stripe->payment_hash->data, $state);
         $this->stripe->payment_hash->save();
 
-        $amount = array_sum(array_column($this->stripe->payment_hash->invoices(), 'amount')) + $this->stripe->payment_hash->fee_total;
+        $amount = $this->stripe->payment_hash->amount_with_fee();
 
         $description = $this->stripe->getDescription(false);
 
-        $this->stripe->syncAchPaymentMethodBillingAddress($source);
+        $mandate_state = $source->meta->state ?? null;
 
-        $state = $source->meta->state ?? null;
-
-        if ($state === 'inactive' && ! $request->filled('setup_intent_id')) {
+        if ($mandate_state === 'inactive' && ! $request->filled('setup_intent_id')) {
             throw new PaymentFailed('ACH authorization is required before making this payment.', 400);
         }
 
@@ -767,6 +820,8 @@ class ACH implements LivewireMethodInterface
             $source->meta = $meta;
             $source->save();
 
+            $this->stripe->syncAchPaymentMethodBillingAddress($source);
+
             return $this->paymentIntentTokenBilling(
                 $amount,
                 $description,
@@ -776,39 +831,13 @@ class ACH implements LivewireMethodInterface
             );
         }
 
-        // if (substr($source->token, 0, 2) === 'pm') {
+        $this->stripe->syncAchPaymentMethodBillingAddress($source);
+
         return $this->paymentIntentTokenBilling($amount, $description, $source);
-        // }
-
-        try {
-            $state['charge'] = \Stripe\Charge::create([
-                'amount' => $state['amount'],
-                'currency' => $state['currency'],
-                'customer' => $state['customer'],
-                'source' => $state['source'],
-                'description' => $description,
-            ], $this->stripe->stripe_connect_auth);
-
-            $state = array_merge($state, $request->all());
-
-            $this->stripe->payment_hash->data = array_merge((array) $this->stripe->payment_hash->data, $state);
-            $this->stripe->payment_hash->save();
-
-            if ($state['charge']->status === 'pending' && is_null($state['charge']->failure_message)) {
-                return $this->processPendingPayment($state);
-            }
-
-            return $this->processUnsuccessfulPayment($state);
-        } catch (Exception $e) {
-            if ($e instanceof CardException) {
-                return redirect()->route('client.payment_methods.verification', ['payment_method' => $source->hashed_id, 'method' => GatewayType::BANK_TRANSFER]);
-            }
-
-            throw new PaymentFailed($e->getMessage(), $e->getCode());
-        }
+        
     }
 
-    public function processPendingPayment($state, $client_present = true)
+    public function processPendingPayment($state, $client_present = true, array $transaction_references = [])
     {
         $this->stripe->init();
 
@@ -816,7 +845,10 @@ class ACH implements LivewireMethodInterface
             'payment_method' => $state['source'],
             'payment_type' => PaymentType::ACH,
             'amount' => $this->stripe->convertFromStripeAmount($this->stripe->payment_hash->data->amount, $this->stripe->client->currency()->precision, $this->stripe->client->currency()),
-            'transaction_reference' => $state['charge']->id,
+            'transaction_reference' => $transaction_references ?: array_values(array_filter([
+                $state['charge']->id,
+                data_get($state['charge'], 'payment_intent'),
+            ])),
             'gateway_type_id' => GatewayType::BANK_TRANSFER,
         ];
 
@@ -908,6 +940,26 @@ class ACH implements LivewireMethodInterface
 
     public function paymentData(array $data): array
     {
+        $tokens = collect($data['tokens'])->values();
+
+        $data['tokens'] = $tokens
+            ->filter(fn(ClientGatewayToken $token): bool => $this->validatePaymentMethod($token)
+                && !in_array($token->meta->state ?? null, ['unauthorized', 'pending'], true))
+            ->values()
+            ->all();
+
+        if ($tokens->isNotEmpty() && count($data['tokens']) === 0) {
+            $next_action = $tokens->count() === 1
+                ? ($tokens->first()->meta->next_action ?? null)
+                : null;
+
+            if (is_string($next_action) && str_starts_with($next_action, 'https://')) {
+                return ['ach_redirect_url' => $next_action];
+            }
+
+            throw new PaymentFailed('ACH verification and authorization are required before payment.', 400);
+        }
+
         $data['gateway'] = $this->stripe;
         $data['currency'] = $this->stripe->client->getCurrencyCode();
         $data['payment_method_id'] = GatewayType::BANK_TRANSFER;
@@ -920,19 +972,7 @@ class ACH implements LivewireMethodInterface
 
         $intent = false;
 
-        if (count($data['tokens']) == 1) {
-
-            $token = $data['tokens'][0];
-
-            $meta = $token->meta;
-
-            if (isset($meta->state) && $meta->state == 'unauthorized') {
-                $data['authorized'] = false;
-                // return redirect()->route('client.payment_methods.show', $token->hashed_id);
-            }
-        }
-
-        if (count($data['tokens']) == 0) {
+        if ($tokens->isEmpty()) {
             $intent
             = $this->stripe->createPaymentIntent(
                 [

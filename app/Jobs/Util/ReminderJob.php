@@ -97,13 +97,13 @@ class ReminderJob implements ShouldQueue
                          $query->where('is_deleted', 0)
                                ->where('deleted_at', null);
                      })
-                     ->whereHas('company', function ($query)  {
-                        $query->where('is_disabled', 0)
-                            ->whereHas('account', function ($q)  {
-                                $q->whereNotNull('plan')
-                                    ->where('plan_expires', '>', now()->subDays(2));
-                            });
-                    })
+                     ->whereHas('company', function ($query) {
+                         $query->where('is_disabled', 0)
+                             ->whereHas('account', function ($q) {
+                                 $q->whereNotNull('plan')
+                                     ->where('plan_expires', '>', now()->subDays(2));
+                             });
+                     })
                      ->with('invitations')
                      ->cursor()
                      ->each(function ($invoice) {
@@ -118,7 +118,7 @@ class ReminderJob implements ShouldQueue
         if (! $invoice->client->getSetting('send_reminders')) {
             return;
         }
-        
+
         App::forgetInstance('translator');
         $t = app('translator');
         $t->replace(Ninja::transformTranslations($invoice->client->getMergedSettings()));
@@ -164,7 +164,7 @@ class ReminderJob implements ShouldQueue
                 $event_fired = false;
 
                 $invoice->invitations->each(function ($invitation) use ($invoice, $reminder_template, &$event_fired) {
-                    if ($invitation->contact && !$invitation->contact->trashed() && $invitation->contact->email && !$invitation->contact->is_locked) {
+                    if ($invitation->contact && !$invitation->contact->trashed() && $invitation->contact->email && !$invitation->contact->is_locked) { //@phpstan-ignore-line
                         EmailEntity::dispatch($invitation->withoutRelations(), $invitation->company->db, $reminder_template);
                         nrlog("Firing reminder email for invoice {$invoice->number} - {$reminder_template}");
                         $invoice->entityEmailEvent($invitation, $reminder_template);
@@ -257,7 +257,7 @@ class ReminderJob implements ShouldQueue
             });
         }
 
-        $invoice->service()->setReminder()->save();
+        $over_due_invoice->service()->setReminder()->save();
 
     }
 

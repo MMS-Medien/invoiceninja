@@ -31,7 +31,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int|null $assigned_user_id
  * @property int $company_id
  * @property int|null $client_id
- * @property string $name
+ * @property string|null $name
  * @property float $task_rate
  * @property float $budgeted_amount
  * @property string|null $due_date
@@ -61,7 +61,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property-read \App\Models\User $user
  * @property-read \App\Models\User $assigned_user
  * @property-read \App\Models\Vendor|null $vendor
- * 
+ *
  * @method static \Illuminate\Database\Eloquent\Builder|BaseModel exclude($columns)
  * @method static \Database\Factories\ProjectFactory factory($count = null, $state = [])
  * @method static \Illuminate\Database\Eloquent\Builder|Project filter(\App\Filters\QueryFilters $filters)
@@ -129,7 +129,7 @@ class Project extends BaseModel
 
     public function toSearchableArray(): array
     {
-       
+
         $locale = $this->company->locale();
         App::setLocale($locale);
 

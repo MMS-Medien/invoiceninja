@@ -1,4 +1,5 @@
 <?php
+
 /**
  * Invoice Ninja (https://invoiceninja.com).
  *
@@ -8,6 +9,7 @@
  *
  * @license https://www.elastic.co/licensing/elastic-license
  */
+
 namespace App\Livewire\Flow2;
 
 use Livewire\Component;
@@ -70,7 +72,7 @@ class DocuNinjaLoader extends Component
             // document was ever resolved - a false completion from the old failure path.
             if ($sync && $sync->dn_completed === true
                 && empty($sync->dn_document_hashed_id)
-                && !collect($sync->invitations)->contains(fn ($i) => filled(data_get($i, 'dn_id')))) {
+                && !collect($sync->invitations)->contains(fn($i) => filled(data_get($i, 'dn_id')))) {
 
                 nlog("docuninja: clearing false completion on {$this->entity_type} {$entity->hashed_id}");
 
@@ -93,6 +95,16 @@ class DocuNinjaLoader extends Component
             } elseif ($invitation->can_sign
                 && isset($invitation->{$this->entity_type}->sync)
                 && $dn_invite = $invitation->{$this->entity_type}->sync->getInvitation($invitation->key)) {
+
+                if (in_array($this->entity_type, ['invoice', 'quote', 'purchase_order'], true)
+                    && $entity->sync->dn_dirty) {
+                    if (!class_exists(\InvoiceNinja\AdminApi\Services\DocuNinja\DocuNinja::class)) {
+                        throw new \RuntimeException(ctrans('texts.docuninja_unavailable'));
+                    }
+
+                    (new \InvoiceNinja\AdminApi\Services\DocuNinja\DocuNinja())
+                        ->signable->refreshIfDirty($invitation);
+                }
 
                 $signable = [
                     'document_id' => $dn_invite['dn_id'],
@@ -149,7 +161,7 @@ class DocuNinjaLoader extends Component
                     $signable['sig']
                 );
                 $invitation->{$this->entity_type}->sync = $sync;
-                $invitation->{$this->entity_type}->save();
+                $invitation->{$this->entity_type}->saveQuietly();
 
             }
 

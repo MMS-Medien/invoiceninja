@@ -40,9 +40,9 @@ trait ChartCalculations
         }
 
         match ($data['calculation']) {
-            'sum' => $result = $q->sum('amount'),
-            'avg' => $result = $q->avg('amount'),
-            'count' => $result = $q->count(),
+            'sum' => $result = $q->sum('amount') ?? 0,
+            'avg' => $result = $q->avg('amount') ?? 0,
+            'count' => $result = $q->count() ?? 0,
             default => $result = 0,
         };
 
@@ -127,6 +127,8 @@ trait ChartCalculations
 
     public function getActiveQuotes($data): int|float
     {
+        $today = $this->companyToday();
+
         $result = 0;
 
         $q = Quote::query()
@@ -141,8 +143,8 @@ trait ChartCalculations
                         $query->whereNull('clients.deleted_at')
                             ->where('clients.is_deleted', false);
                     })
-                    ->where(function ($query) {
-                        $query->where('due_date', '>=', $this->companyToday())
+                    ->where(function ($query) use ($today) {
+                        $query->where('due_date', '>=', $today)
                             ->orWhereNull('due_date');
                     });
 
@@ -163,6 +165,8 @@ trait ChartCalculations
 
     public function getUnapprovedQuotes($data): int|float
     {
+        $today = $this->companyToday();
+
         $result = 0;
 
         $q = Quote::query()
@@ -174,8 +178,8 @@ trait ChartCalculations
                         $query->whereNull('clients.deleted_at')
                             ->where('clients.is_deleted', false);
                     })
-                    ->where(function ($qq) {
-                        $qq->where('due_date', '>=', $this->companyToday())->orWhereNull('due_date');
+                    ->where(function ($qq) use ($today) {
+                        $qq->where('due_date', '>=', $today)->orWhereNull('due_date');
                     });
 
         if (in_array($data['period'], ['current','previous']) && ($data['date_range'] ?? null) !== 'all_time') {
@@ -238,7 +242,7 @@ trait ChartCalculations
     {
         $durations = $this->activeTasks($this->taskQuery($data))
             ->whereNotNull('estimated_duration')
-            ->map(fn (Task $task): int => max((int) $task->estimated_duration - (int) $task->calcDuration(), 0));
+            ->map(fn(Task $task): int => max((int) $task->estimated_duration - (int) $task->calcDuration(), 0));
 
         return match ($data['calculation']) {
             'sum' => $durations->sum() ?? 0,
@@ -258,7 +262,7 @@ trait ChartCalculations
     {
         return $this->activeTasks($this->taskQuery($data))
             ->whereNotNull('estimated_duration')
-            ->filter(fn (Task $task): bool => $task->calcDuration() > (int) $task->estimated_duration)
+            ->filter(fn(Task $task): bool => $task->calcDuration() > (int) $task->estimated_duration)
             ->count();
     }
 
@@ -478,9 +482,9 @@ trait ChartCalculations
         }
 
         match ($data['calculation']) {
-            'sum' => $result = $calculated->sum() ?? 0,
-            'avg' => $result = $calculated->avg() ?? 0,
-            'count' => $result = $q->count() ?? 0,
+            'sum' => $result = $calculated->sum() ?? 0, //@phpstan-ignore-line
+            'avg' => $result = $calculated->avg() ?? 0, //@phpstan-ignore-line
+            'count' => $result = $q->count() ?? 0, //@phpstan-ignore-line
             default => $result = 0,
         };
 
