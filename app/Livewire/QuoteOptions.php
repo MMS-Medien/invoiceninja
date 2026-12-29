@@ -53,6 +53,7 @@ class QuoteOptions extends Component
         $quote = Quote::query()
             ->where('company_id', $contact->company_id)
             ->where('client_id', $contact->client_id)
+            ->visibleToContact($contact)
             ->findOrFail($this->decodePrimaryKey($this->quote_id));
 
         abort_unless(

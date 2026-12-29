@@ -31,6 +31,7 @@ use App\Helpers\Invoice\InvoiceSumInclusive;
 use App\Events\Quote\QuoteReminderWasEmailed;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use App\Models\Traits\HasTags;
+use App\Models\Traits\VisibleToContact;
 use App\Models\Traits\IndexableItems;
 
 /**
@@ -141,6 +142,7 @@ class Quote extends BaseModel
     use MakesInvoiceValues;
     use Searchable;
     use HasTags;
+    use VisibleToContact;
     use IndexableItems;
 
     protected $presenter = QuotePresenter::class;
