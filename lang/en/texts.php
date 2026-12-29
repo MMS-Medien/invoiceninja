@@ -6707,6 +6707,10 @@ $lang = array(
     'decrease_font_size' => 'Decrease font size',
     'increase_font_size' => 'Increase font size',
     'deleted_payment_cannot_be_refunded' => 'This payment has been deleted and cannot be refunded.',
+    'e_invoice_seller_email' => 'E-Invoice Seller Email',
+    'e_invoice_seller_email_help' => 'The email address used as the seller contact in e-invoices and e-quotes',
+    'use_user_email' => 'Use User Email',
+    'use_company_email' => 'Use Company Email',
 
     );
 
