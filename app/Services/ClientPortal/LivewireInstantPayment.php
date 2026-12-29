@@ -110,8 +110,9 @@ class LivewireInstantPayment
         if ($invoices->isEmpty()) {
             return ['success' => false, 'error' => ctrans('texts.no_payable_invoices_selected')];
         }
-        
+
         $client = $invoices->first()->client;
+        $settings = $client->getMergedSettings();
 
         /* pop non payable invoice from the $payable_invoices array */
         $payable_invoices = $payable_invoices->filter(function ($payable_invoice) use ($invoices) { // @phpstan-ignore-line
@@ -127,8 +128,16 @@ class LivewireInstantPayment
                 return $payable_invoice['invoice_id'] == $inv->hashed_id;
             });
 
-            $payable_amount = Number::roundValue(Number::parseFloat($payable_invoice['amount']), $client->currency()->precision);
-            $invoice_balance = Number::roundValue($invoice->balance, $client->currency()->precision);
+            $error = PaymentAmountValidator::validate(
+                $invoice,
+                $payable_invoice['amount'],
+                $settings,
+                $client->currency()->precision,
+            );
+
+            if ($error !== null) {
+                return ['success' => false, 'error' => $error];
+            }
 
             $payable_invoice['due_date'] = $this->formatDate($invoice->due_date, $invoice->client->date_format());
             $payable_invoice['invoice_number'] = $invoice->number;
@@ -164,7 +173,7 @@ class LivewireInstantPayment
         $credit_totals = in_array($first_invoice->client->getSetting('use_credits_payment'), ['always', 'option']) ? $first_invoice->client->service()->getCreditBalance() : 0;
 
         $payment_hash_string = Str::random(32);
-        
+
         $fee_totals = 0;
         $fee_net = 0;
 

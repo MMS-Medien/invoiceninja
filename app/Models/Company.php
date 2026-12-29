@@ -748,8 +748,8 @@ class Company extends BaseModel
 
     public function getSetting($setting)
     {
-        $setting = $setting ?? '';
-        
+        $setting ??= '';
+
         if (property_exists($this->settings, $setting) != false) {
             return $this->settings->{$setting};
         }
@@ -801,6 +801,11 @@ class Company extends BaseModel
         return $this->hasMany(Payment::class)->withTrashed();
     }
 
+    /**
+     * tokens
+     *
+     * @return \Illuminate\Database\Eloquent\Relations\HasMany
+     */
     public function tokens(): \Illuminate\Database\Eloquent\Relations\HasMany
     {
         return $this->hasMany(CompanyToken::class);
@@ -1072,7 +1077,7 @@ class Company extends BaseModel
      */
     public function shouldPushToQuickbooks(string $entity): bool
     {
-        
+
         if (is_null($this->getRawOriginal('quickbooks')) || $this->account->isFreeHostedClient()) {
             return false;
         }

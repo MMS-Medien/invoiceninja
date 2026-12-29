@@ -104,8 +104,8 @@ class ActivityController extends BaseController
         }
 
         $user_ids = collect(explode(',', $user_id))
-                        ->map(fn ($id) => $this->decodePrimaryKey(trim($id), true))
-                        ->filter(fn ($id) => is_int($id))
+                        ->map(fn($id) => $this->decodePrimaryKey(trim($id), true))
+                        ->filter(fn($id) => is_int($id))
                         ->values()
                         ->all();
 
@@ -218,7 +218,7 @@ class ActivityController extends BaseController
             'subscription',
             'recurring_invoice',
             'recurring_expense',
-            'contact',
+            'contact.client',
             'vendor_contact',
             'company',
         ];
@@ -287,11 +287,11 @@ class ActivityController extends BaseController
         $activity->company->setLocale();
 
         if (isset($activity->invoice_id)) {
-            $filename = $activity->invoice->numberFormatter() . '.pdf';
+            $filename = $activity->invoice->getDownloadFileName();
         } elseif (isset($activity->quote_id)) {
-            $filename = $activity->quote->numberFormatter() . '.pdf';
+            $filename = $activity->quote->getDownloadFileName();
         } elseif (isset($activity->credit_id)) {
-            $filename = $activity->credit->numberFormatter() . '.pdf';
+            $filename = $activity->credit->getDownloadFileName();
         } else {
             $filename = 'backup.pdf';
         }

@@ -28,7 +28,6 @@ use App\Exceptions\PeppolValidationException;
 use App\Services\EDocument\Standards\Validation\EntityLevelInterface;
 use App\Services\EDocument\Standards\Validation\XsltDocumentValidator;
 use App\Services\EDocument\Gateway\Storecove\Identifiers\StorecoveIdentifierValidator;
-use App\Services\EDocument\Standards\Peppol\FI as FinlandCountryHandler;
 use App\Services\EDocument\Standards\Peppol\CountryFactory;
 use App\Services\EDocument\Gateway\Storecove\StorecoveRouter;
 
@@ -61,9 +60,7 @@ class EntityLevel implements EntityLevelInterface
 
     private array $errors = [];
 
-    public function __construct(private ?StorecoveIdentifierValidator $identifierValidator = null)
-    {
-    }
+    public function __construct(private ?StorecoveIdentifierValidator $identifierValidator = null) {}
 
     private function init(string $locale): self
     {
@@ -109,8 +106,8 @@ class EntityLevel implements EntityLevelInterface
 
         $result['credit'] = $result['invoice'] ?? [];
         $result['invoice'] = [];
-        $result['client'] = $result['client'] ?? [];
-        $result['company'] = $result['company'] ?? [];
+        $result['client'] ??= [];
+        $result['company'] ??= [];
 
         return $result;
     }
@@ -186,7 +183,7 @@ class EntityLevel implements EntityLevelInterface
 
         $this->checkNexus($invoice->client);
 
-        $this->errors['passes'] = count($this->errors['invoice']) == 0 && count($this->errors['client']) == 0 && count($this->errors['company']) == 0;
+        $this->errors['passes'] = count($this->errors['invoice']) == 0 && count($this->errors['company']) == 0;
 
         return $this->errors;
 
@@ -348,21 +345,13 @@ class EntityLevel implements EntityLevelInterface
     {
         $value = trim($client->routing_id ?? '');
 
-        if ($value === '') {
+        // Finland checks GLN first, then OVT in either field through its handler.
+        if ($value === '' || $client->country->iso_3166_2 === 'FI') {
             return null;
         }
 
         // scheme:id form — always validated strictly.
         if (strpos($value, ':') !== false) {
-            $country = $client->country->iso_3166_2;
-            $classification = $client->classification ?? 'business';
-
-            if ($country === 'FI'
-                && in_array($classification, ['business', 'government'], true)
-                && FinlandCountryHandler::isOvtEndpointRoutingId($value)) {
-                return null;
-            }
-
             return $this->validateSchemeColonId($value);
         }
 
@@ -410,7 +399,7 @@ class EntityLevel implements EntityLevelInterface
         $id = trim($id);
 
         if ($scheme === '0088') {
-            return GlnIdentifier::tryParse('0088:'.$id) !== null
+            return GlnIdentifier::tryParse('0088:' . $id) !== null
                 ? []
                 : [
                     'field' => 'routing_id',

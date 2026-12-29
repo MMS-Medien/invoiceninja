@@ -22,16 +22,23 @@ class SwitchCompanyController extends Controller
 
     public function __invoke(string $contact)
     {
-        $client_contact = ClientContact::query()
-                                       ->where('email', auth()->user()->email)
-                                       ->where('id', $this->transformKeys($contact))
-                                       ->firstOrFail();
+        $current_contact = auth()->guard('contact')->user();
 
-        
+        $client_contact = ClientContact::query()
+            ->where('email', $current_contact->email)
+            ->where('email', '<>', '')
+            ->where('id', $this->transformKeys($contact))
+            ->whereHas('company', fn($query) => $query->where(
+                'companies.account_id',
+                $current_contact->company->account_id
+            ))
+            ->firstOrFail();
+
+
         request()->session()->invalidate();
         request()->session()->regenerate(true);
         request()->session()->regenerateToken();
-        
+
         auth()->guard('contact')->loginUsingId($client_contact->id, true);
 
         return redirect('/client/dashboard');

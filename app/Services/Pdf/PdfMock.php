@@ -21,6 +21,7 @@ use App\Models\Company;
 use App\Models\Country;
 use App\Models\Expense;
 use App\Models\Invoice;
+use App\Models\Language;
 use App\Models\Currency;
 use App\Models\PurchaseOrder;
 use App\Models\QuoteInvitation;
@@ -67,6 +68,7 @@ class PdfMock
         $pdf_config->entity_design_id = $pdf_config->settings->{"{$pdf_config->entity_string}_design_id"} ?? 'Wpmbk5ezJn';
         $pdf_config->setPdfVariables();
         $pdf_config->setCurrency(Currency::find($this->settings->currency_id ?? 1));
+        $pdf_config->locale = Language::find($this->settings->language_id ?? null)->locale ?? $this->company->locale();
         $pdf_config->setCountry(Country::find($this->settings->country_id ?: 840));
         $pdf_config->currency_entity = $this->mock->client ?? $this->mock->vendor;
 
@@ -497,7 +499,7 @@ class PdfMock
              '$payment_link' => 'http://ninja.test:8000/client/pay/UAUY8vIPuno72igmXbbpldwo5BDDKIqs',
              '$client.tags' => 'Client Tag',
              '$vendor.tags' => 'Vendor Tag',
-            //  '$status_logo' => '',
+             //  '$status_logo' => '',
              '$description' => '',
              '$product.tax' => '',
              '$valid_until' => '',
@@ -578,6 +580,7 @@ class PdfMock
              '$client4' => 'custom value',
              '$dueDate' => '2022-01-01',
              '$invoice' => '0029',
+             '$invoice_raw' => '0029',
              '$invoices' => '0029',
              '$account' => '434343',
              '$country' => 'United States',
@@ -981,6 +984,7 @@ class PdfMock
             '$start_date_label' => ctrans('texts.start_date'),
             '$end_date_label' => ctrans('texts.end_date'),
             '$invoice_label' => ctrans('texts.invoice'),
+            '$invoice_raw_label' => ctrans('texts.invoice_number'),
             '$invoices_label' => ctrans('texts.invoices'),
             '$history_label' => ctrans('texts.history'),
             '$amount_paid_label' => ctrans('texts.amount_paid'),
@@ -1016,10 +1020,10 @@ class PdfMock
             '$purchase_order.number' => 'Live Preview #790',
             '$purchase_order.total' => '$10,256.40',
             '$vendor.billing_state' => 'West Virginia',
-             '$product.description' => '',
-             '$product.product_key' => '',
-             '$product.tags' => 'Retail Priority',
-             '$entity.public_notes' => 'These are public notes for the Vendor',
+            '$product.description' => '',
+            '$product.product_key' => '',
+            '$product.tags' => 'Retail Priority',
+            '$entity.public_notes' => 'These are public notes for the Vendor',
             '$purchase_order.date' => '14/Mar/2023',
             '$purchase_order.tags' => 'Purchase Order Tag',
             '$company.postal_code' => '29359',

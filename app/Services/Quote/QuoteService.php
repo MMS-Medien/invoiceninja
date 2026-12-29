@@ -14,6 +14,7 @@ namespace App\Services\Quote;
 
 use App\Utils\Ninja;
 use App\Models\Quote;
+use App\DataMapper\QuoteBackup;
 use App\Models\Project;
 use App\Utils\Traits\MakesHash;
 use App\Exceptions\QuoteConversion;
@@ -25,6 +26,7 @@ use App\Services\Invoice\LocationData;
 use App\Services\Quote\UpdateReminder;
 use App\Jobs\EDocument\CreateEDocument;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\DB;
 
 class QuoteService
 {
@@ -127,9 +129,24 @@ class QuoteService
         return $this;
     }
 
+    private function acceptOptionSelection(): self
+    {
+        if ($this->quote->hasOptionSelection()) {
+            $backup = $this->quote->backup;
+            $backup->option_selection['state'] = QuoteBackup::STATE_ACCEPTED;
+            $this->quote->backup = $backup;
+            if (($backup->option_selection['version'] ?? 1) === 2) {
+                $backup->option_selection['revision'] = app(QuoteOptions::class)->revision($this->quote);
+                $this->quote->backup = $backup;
+            }
+        }
+
+        return $this;
+    }
+
     public function approve($contact = null): self
     {
-        $this->setStatus(Quote::STATUS_APPROVED)->save();
+        $this->acceptOptionSelection()->setStatus(Quote::STATUS_APPROVED)->applyNumber()->save();
 
         if (! $contact) {
             $contact = $this->quote->invitations->first()->contact;
@@ -184,15 +201,32 @@ class QuoteService
 
     public function approveWithNoCoversion($contact = null): self
     {
-        $this->setStatus(Quote::STATUS_APPROVED)->save();
+        return DB::transaction(function () use ($contact) {
+            Quote::query()
+                ->withTrashed()
+                ->where('company_id', $this->quote->company_id)
+                ->lockForUpdate()
+                ->findOrFail($this->quote->id);
+            $this->quote->refresh();
 
-        if (! $contact) {
-            $contact = $this->quote->invitations->first()->contact;
-        }
+            if ($this->quote->hasOptionSelection()
+                && ($this->quote->backup->option_selection['state'] ?? QuoteBackup::STATE_PENDING_ACCEPTANCE)
+                    === QuoteBackup::STATE_PENDING_ACCEPTANCE) {
+                $backup = $this->quote->backup;
+                $backup->option_selection = null;
+                $this->quote->backup = $backup;
+            }
 
-        event(new QuoteWasApproved($contact, $this->quote, $this->quote->company, Ninja::eventVars()));
+            $this->setStatus(Quote::STATUS_APPROVED)->applyNumber()->save();
 
-        return $this;
+            if (! $contact) {
+                $contact = $this->quote->invitations->first()->contact;
+            }
+
+            event(new QuoteWasApproved($contact, $this->quote, $this->quote->company, Ninja::eventVars()));
+
+            return $this;
+        });
     }
 
     /**
@@ -344,6 +378,37 @@ class QuoteService
         }
 
         return $this;
+    }
+
+    public function refreshNinjaPdf(\App\Models\QuoteInvitation $invitation): void
+    {
+        if (! class_exists(\InvoiceNinja\AdminApi\Services\DocuNinja\DocuNinja::class)) {
+            return;
+        }
+
+        $quote = $this->quote->fresh();
+        abort_unless($invitation->quote_id === $quote->id && $invitation->company_id === $quote->company_id, 409);
+        abort_unless($quote->hasPendingOptionSelection() && ! $quote->sync?->dn_completed, 409);
+        app(QuoteOptions::class)->assertConfirmed($quote);
+        $documents = collect($quote->sync->invitations ?? [])
+            ->filter(fn($document) => filled($document['dn_id'] ?? null))->unique('dn_id');
+        if ($documents->isEmpty()) {
+            return;
+        }
+
+        $document = (new \InvoiceNinja\AdminApi\Services\DocuNinja\DocuNinja())->document;
+        foreach ($documents as $sync_invitation) {
+            $document_invitation = ($sync_invitation['invitation_key'] ?? null) === $invitation->key
+                ? $invitation
+                : $quote->invitations()->where('key', $sync_invitation['invitation_key'] ?? '')->firstOrFail();
+            $document->refreshNinjaPdf([
+                'company_key' => $quote->company->company_key,
+                'entity_type' => 'quote',
+                'entity_id' => $quote->hashed_id,
+                'document_id' => $sync_invitation['dn_id'],
+                'file' => base64_encode($quote->service()->getQuotePdf($document_invitation->contact)),
+            ]);
+        }
     }
 
     public function getDocuNinjaSignable(?\App\Models\QuoteInvitation $invite = null)

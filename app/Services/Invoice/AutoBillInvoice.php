@@ -29,6 +29,7 @@ use App\Models\PaymentHash;
 use App\Models\PaymentType;
 use App\Models\GatewayType;
 use App\PaymentDrivers\StripePaymentDriver;
+use App\PaymentDrivers\Stripe\ACH;
 use App\Repositories\CreditRepository;
 use App\Repositories\PaymentRepository;
 use App\Services\AbstractService;
@@ -38,6 +39,7 @@ use App\Utils\Number;
 use App\Utils\Traits\MakesHash;
 use Carbon\Carbon;
 use Illuminate\Support\Str;
+use App\PaymentDrivers\Stripe\CardPresent;
 
 class AutoBillInvoice extends AbstractService
 {
@@ -61,6 +63,11 @@ class AutoBillInvoice extends AbstractService
     public function run()
     {
         MultiDB::setDb($this->db);
+
+        /* An in-person card payment is settled first, and while one is still being taken nothing else is charged */
+        if (CardPresent::settle($this->invoice, $this->db)) {
+            return $this->invoice;
+        }
 
         /* @var \App\Modesl\Client $client */
 
@@ -386,6 +393,7 @@ class AutoBillInvoice extends AbstractService
                 if ($payment_balance > $this->invoice->partial) {
                     $payload = ['client_id' => $this->invoice->client_id, 'invoices' => [['invoice_id' => $this->invoice->id,'amount' => $this->invoice->partial]]];
                     $payment_repo->save($payload, $payment);
+                    $this->client->service()->updatePaymentBalance();
 
                     $this->invoice = $this->invoice->fresh();
 
@@ -393,6 +401,7 @@ class AutoBillInvoice extends AbstractService
                 } else {
                     $payload = ['client_id' => $this->invoice->client_id, 'invoices' => [['invoice_id' => $this->invoice->id,'amount' => $payment_balance]]];
                     $payment_repo->save($payload, $payment);
+                    $this->client->service()->updatePaymentBalance();
                 }
             } else {
                 //more than needed
@@ -400,6 +409,7 @@ class AutoBillInvoice extends AbstractService
 
                     $payload = ['client_id' => $this->invoice->client_id, 'invoices' => [['invoice_id' => $this->invoice->id,'amount' => $this->invoice->balance]]];
                     $payment_repo->save($payload, $payment);
+                    $this->client->service()->updatePaymentBalance();
 
                     $this->invoice = $this->invoice->fresh();
 
@@ -409,6 +419,7 @@ class AutoBillInvoice extends AbstractService
 
                     $payload = ['client_id' => $this->invoice->client_id, 'invoices' => [['invoice_id' => $this->invoice->id,'amount' => $payment_balance]]];
                     $payment_repo->save($payload, $payment);
+                    $this->client->service()->updatePaymentBalance();
 
                     $this->invoice = $this->invoice->fresh();
 
@@ -563,7 +574,8 @@ class AutoBillInvoice extends AbstractService
             return true;
         }
 
-        return ($gateway_token->meta->state ?? null) === 'authorized';
+        return (new ACH($driver))->validatePaymentMethod($gateway_token)
+            && ($gateway_token->meta->state ?? null) === 'authorized';
     }
 
 }

@@ -20,6 +20,7 @@ use App\Models\PasskeyCredential;
 use App\Models\User;
 use App\Services\Auth\Passkeys\PasskeyService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Validation\ValidationException;
 use Mockery;
@@ -185,9 +186,13 @@ class LoginTest extends TestCase
         $this->assertEquals($user->email, 'test@gmail.com');
         $this->assertTrue(\Hash::check('123456', $user->password));
 
+        config(['ninja.environment' => 'hosted', 'ninja.cloudflare.turnstile.secret' => 'test-secret']);
+        Http::fake(['https://challenges.cloudflare.com/turnstile/v0/siteverify' => Http::response(['success' => true])]);
+
         $data = [
             'email' => 'test@gmail.com',
             'password' => '123456',
+            'cf-turnstile' => 'valid-token',
         ];
 
 
@@ -201,6 +206,7 @@ class LoginTest extends TestCase
         // nlog(print_r($arr, 1));
 
         $response->assertStatus(200);
+        Http::assertSentCount(1);
     }
 
     public function testPrecheckReturnsPasswordOnlyForUserWithoutTwoFactor()
@@ -264,6 +270,33 @@ class LoginTest extends TestCase
         // An unknown email must return the identical payload to an existing
         // account that has no 2FA, so account existence cannot be inferred.
         $this->assertEquals(['password'], $response->json('methods'));
+    }
+
+    public function testPrecheckRequiresTheSecretWhenSelfHosted()
+    {
+        config(['ninja.environment' => 'selfhost', 'ninja.api_secret' => 'password']);
+
+        $response = $this->withHeaders([
+            'X-API-SECRET' => 'password',
+        ])->postJson('/api/v1/login/precheck', [
+            'email' => 'this-account-does-not-exist@gmail.com',
+        ]);
+
+        $response->assertStatus(200);
+        $this->assertTrue($response->json('secret_required'));
+    }
+
+    public function testPrecheckDoesNotRequireTheSecretWhenHosted()
+    {
+        // ApiSecretCheck never checks the secret on hosted
+        config(['ninja.environment' => 'hosted', 'ninja.api_secret' => 'password']);
+
+        $response = $this->postJson('/api/v1/login/precheck', [
+            'email' => 'this-account-does-not-exist@gmail.com',
+        ]);
+
+        $response->assertStatus(200);
+        $this->assertFalse($response->json('secret_required'));
     }
 
     public function testApiLoginSucceedsWithPasswordWhenPasskeyExists()

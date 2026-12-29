@@ -13,6 +13,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Account;
+use App\Services\Auth\Passkeys\PasskeyService;
 use App\Utils\AppLinkPath;
 use App\Utils\Ninja;
 use Illuminate\Http\JsonResponse;
@@ -27,19 +28,28 @@ use Illuminate\Http\Request;
  * loads {@see self::bridge()}.
  *
  * The browser fallback goes to whichever web client the instance serves — see
- * {@see self::usesFlutterWebClient()}.
+ * {@see self::usesFlutterWebClient()} — on the instance's own origin when
+ * self-hosted, and on `react_url` when hosted, or `flutter_web_url` for a
+ * browser whose landing page last opened the Flutter web app.
  */
 class AppLinksController extends Controller
 {
     /**
      * Routed rather than a file in public/ for the same reason as the Apple
      * document below. Unset fingerprints leave valid JSON that verifies nothing.
+     * `get_login_creds` (Android passkeys) only on the passkey relying party's host.
      */
-    public function assetLinks(): JsonResponse
+    public function assetLinks(Request $request, PasskeyService $passkeys): JsonResponse
     {
+        $relation = ['delegate_permission/common.handle_all_urls'];
+
+        if (strcasecmp($request->getHost(), $passkeys->relyingPartyId()) === 0) {
+            $relation[] = 'delegate_permission/common.get_login_creds';
+        }
+
         return response()->json([
             [
-                'relation' => ['delegate_permission/common.handle_all_urls'],
+                'relation' => $relation,
                 'target' => [
                     'namespace' => 'android_app',
                     'package_name' => config('ninja.app_links.android_package'),
@@ -98,8 +108,13 @@ class AppLinksController extends Controller
         $scheme = $native['scheme'] ?? 'invoiceninja';
         $host = $native['host'] ?? 'app';
 
-        $target = $host.'/'.$path.'?'.http_build_query($query);
+        $target = $host . '/' . $path . '?' . http_build_query($query);
         $webUrl = $this->webUrl($path, $request->query());
+        $flutterWebUrl = $this->hostedFlutterWebUrl($path, $request->query());
+        $intent = 'intent://' . $target
+            . '#Intent;scheme=' . $scheme
+            . ';package=' . config('ninja.app_links.android_package')
+            . ';S.browser_fallback_url=';
 
         // Android gets intent:// rather than the scheme: Chrome answers an
         // unregistered scheme with ERR_UNKNOWN_URL_SCHEME, an error page that
@@ -107,32 +122,52 @@ class AppLinksController extends Controller
         // carries its own browser_fallback_url.
         return response()
             ->view('app_links.bridge', [
-                'appUrl' => $scheme.'://'.$target,
-                'intentUrl' => 'intent://'.$target
-                    .'#Intent;scheme='.$scheme
-                    .';package='.config('ninja.app_links.android_package')
-                    .';S.browser_fallback_url='.rawurlencode($webUrl)
-                    .';end',
+                'appUrl' => $scheme . '://' . $target,
+                'intentUrl' => $intent . rawurlencode($webUrl) . ';end',
                 'webUrl' => $webUrl,
+                'flutterWebUrl' => $flutterWebUrl,
+                'flutterIntentUrl' => $flutterWebUrl ? $intent . rawurlencode($flutterWebUrl) . ';end' : null,
             ])
             ->header('X-Robots-Tag', 'noindex');
     }
 
     private function webUrl(string $path, array $query): string
     {
-        $suffix = empty($query) ? '' : '?'.http_build_query($query);
+        $suffix = empty($query) ? '' : '?' . http_build_query($query);
 
-        // Untranslated: a Flutter web client built from the apps shares their
-        // route table. The bundled admin-portal v1 opens at its main screen.
-        if ($this->usesFlutterWebClient()) {
+        // Self-host serves its web client, either one, at its own root (see
+        // BaseController::flutterRoute), so REACT_URL is not read here: installs
+        // keep .env.example's dev-server value, and nothing listens on it.
+        // Untranslated for Flutter: a web client built from the apps shares their
+        // route table, and the bundled admin-portal v1 opens at its main screen.
+        if (Ninja::isSelfHost()) {
             $base = rtrim((string) config('ninja.app_url') ?: url('/'), '/');
+            $route = $this->usesFlutterWebClient() ? $path : AppLinkPath::forWebClient($path);
 
-            return $base.'/#/'.$path.$suffix;
+            return $base . '/#/' . $route . $suffix;
         }
 
         $base = rtrim((string) config('ninja.react_url') ?: url('/'), '/');
 
-        return $base.'/#/'.AppLinkPath::forWebClient($path).$suffix;
+        return $base . '/#/' . AppLinkPath::forWebClient($path) . $suffix;
+    }
+
+    /**
+     * Hosted only: the same link in the Flutter web app (FLUTTER_WEB_URL), for a
+     * browser whose invoicing.co landing page last opened that app. Its routes
+     * are the apps', so the path is untranslated. Null when not configured.
+     */
+    private function hostedFlutterWebUrl(string $path, array $query): ?string
+    {
+        $base = rtrim((string) config('ninja.flutter_web_url'), '/');
+
+        if (Ninja::isSelfHost() || $base === '') {
+            return null;
+        }
+
+        $suffix = empty($query) ? '' : '?' . http_build_query($query);
+
+        return $base . '/#/' . $path . $suffix;
     }
 
     /**
@@ -159,7 +194,7 @@ class AppLinksController extends Controller
     private function configList(string $key): array
     {
         return collect(explode(',', (string) config($key)))
-            ->map(fn ($value) => trim($value))
+            ->map(fn($value) => trim($value))
             ->filter()
             ->values()
             ->all();

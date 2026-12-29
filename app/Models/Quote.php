@@ -12,6 +12,7 @@
 
 namespace App\Models;
 
+use App\DataMapper\QuoteBackup;
 use App\DataMapper\QuoteSync;
 use App\Utils\Ninja;
 use App\Utils\Number;
@@ -31,6 +32,7 @@ use App\Events\Quote\QuoteReminderWasEmailed;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use App\Models\Traits\HasTags;
 use App\Models\Traits\IndexableItems;
+
 /**
  * App\Models\Quote
  *
@@ -58,7 +60,7 @@ use App\Models\Traits\IndexableItems;
  * @property string|null $next_send_date
  * @property bool $is_deleted
  * @property object|array|string $line_items
- * @property object|null $backup
+ * @property QuoteBackup|null $backup
  * @property QuoteSync|null $sync
  * @property string|null $footer
  * @property string|null $public_notes
@@ -139,7 +141,7 @@ class Quote extends BaseModel
     use MakesInvoiceValues;
     use Searchable;
     use HasTags;
-    Use IndexableItems;
+    use IndexableItems;
 
     protected $presenter = QuotePresenter::class;
 
@@ -190,7 +192,7 @@ class Quote extends BaseModel
         'due_date' => 'date:Y-m-d',
         'partial_due_date' => 'date:Y-m-d',
         'line_items' => 'object',
-        'backup' => 'object',
+        'backup' => QuoteBackup::class,
         'updated_at' => 'timestamp',
         'created_at' => 'timestamp',
         'deleted_at' => 'timestamp',
@@ -227,7 +229,7 @@ class Quote extends BaseModel
 
     public function toSearchableArray(): array
     {
-        
+
         $locale = $this->company->locale();
         App::setLocale($locale);
 
@@ -289,7 +291,15 @@ class Quote extends BaseModel
             return false;
         }
 
-        return Carbon::parse($due)->addDay()->lte(now()->setTimezone($this->client->timezone()->name)->startOfDay());
+        $quote_valid_date = Carbon::parse($due)->toDateString();
+
+        $client_date_now = now()
+            ->setTimezone($this->client->timezone()->name)
+            ->toDateString();
+
+        /** lexigraphical comparison is used to compare the dates as strings */
+        return $quote_valid_date < $client_date_now;
+
     }
 
     public function company(): \Illuminate\Database\Eloquent\Relations\BelongsTo
@@ -580,5 +590,34 @@ class Quote extends BaseModel
     }
 
 
+    /**
+     * hasOptions
+     *
+     * checks the line items to determine whether there are any optional items in the quote.
+     * @return bool
+     */
+    public function hasOptions(): bool
+    {
+        foreach ($this->line_items ?? [] as $item) {
+            if (data_get($item, 'is_optional', false)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public function hasOptionSelection(): bool
+    {
+        return ! empty($this->backup?->option_selection['confirmed_at']);
+    }
+
+    public function hasPendingOptionSelection(): bool
+    {
+        return $this->hasOptionSelection()
+            && in_array($this->status_id, [self::STATUS_DRAFT, self::STATUS_SENT])
+            && ($this->backup->option_selection['state'] ?? QuoteBackup::STATE_PENDING_ACCEPTANCE)
+                === QuoteBackup::STATE_PENDING_ACCEPTANCE;
+    }
 
 }

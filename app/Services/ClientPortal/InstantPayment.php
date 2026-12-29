@@ -45,19 +45,6 @@ class InstantPayment
     {
         /** @var \App\Models\ClientContact $cc */
         $cc = auth()->guard('contact')->user();
-        if (strlen($this->request->contact_first_name ?? '') > 0) {
-            $cc->first_name = $this->request->contact_first_name;
-        }
-
-        if (strlen($this->request->contact_last_name ?? '') > 0) {
-            $cc->last_name = $this->request->contact_last_name;
-        }
-
-        if (filter_var($this->request->contact_email, FILTER_VALIDATE_EMAIL)) {
-            $cc->email = $this->request->contact_email;
-        }
-        $cc->client->postal_code = strlen($cc->client->postal_code ?? '') > 1 ? $cc->client->postal_code : $this->request->client_postal_code;
-        $cc->client->city = strlen($cc->client->city ?? '') > 1 ? $cc->client->city : $this->request->client_city;
         $cc->client->shipping_postal_code = strlen($cc->client->shipping_postal_code ?? '') > 1 ? $cc->client->shipping_postal_code : $cc->client->postal_code;
         $cc->client->shipping_city = strlen($cc->client->shipping_city ?? '') > 1 ? $cc->client->shipping_city : $cc->client->city;
         $cc->pushQuietly();
@@ -119,50 +106,17 @@ class InstantPayment
                 return $payable_invoice['invoice_id'] == $inv->hashed_id;
             });
 
-            /*
-             * Check if company supports over & under payments.
-             * Determine the payable amount and the max payable. ie either partial or invoice balance
-             */
+            $error = PaymentAmountValidator::validate(
+                $invoice,
+                $payable_invoice['amount'],
+                $settings,
+                $client->currency()->precision,
+            );
 
-            $payable_amount = Number::roundValue(Number::parseFloat($payable_invoice['amount']), $client->currency()->precision);
-            $invoice_balance = Number::roundValue(($invoice->partial > 0 ? $invoice->partial : $invoice->balance), $client->currency()->precision);
-
-            /*If we don't allow under/over payments force the payable amount - prevents inspect element adjustments in JS*/
-
-            if ($settings->client_portal_allow_under_payment == false && $settings->client_portal_allow_over_payment == false) {
-                $payable_invoice['amount'] = Number::roundValue(($invoice->partial > 0 ? $invoice->partial : $invoice->balance), $client->currency()->precision);
-            }
-
-            if (! $settings->client_portal_allow_under_payment && $payable_amount < $invoice_balance) {
+            if ($error !== null) {
                 return redirect()
                     ->route('client.invoices.index')
-                    ->with('message', ctrans('texts.minimum_required_payment', ['amount' => $invoice_balance]));
-            }
-
-            if ($settings->client_portal_allow_under_payment) {
-                if ($invoice_balance < $settings->client_portal_under_payment_minimum && $payable_amount < $invoice_balance) {
-                    return redirect()
-                        ->route('client.invoices.index')
-                        ->with('message', ctrans('texts.minimum_required_payment', ['amount' => $invoice_balance]));
-                }
-
-                if ($invoice_balance < $settings->client_portal_under_payment_minimum) {
-                    // Skip the under payment rule.
-                }
-
-                if ($invoice_balance >= $settings->client_portal_under_payment_minimum && $payable_amount < $settings->client_portal_under_payment_minimum) {
-                    return redirect()
-                        ->route('client.invoices.index')
-                        ->with('message', ctrans('texts.minimum_required_payment', ['amount' => $settings->client_portal_under_payment_minimum]));
-                }
-            }
-
-            /* If we don't allow over payments and the amount exceeds the balance */
-
-            if (! $settings->client_portal_allow_over_payment && $payable_amount > $invoice_balance) {
-                return redirect()
-                    ->route('client.invoices.index')
-                    ->with('message', ctrans('texts.over_payments_disabled'));
+                    ->with('message', $error);
             }
         }
 
