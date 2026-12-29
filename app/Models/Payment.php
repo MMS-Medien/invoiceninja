@@ -520,9 +520,20 @@ class Payment extends BaseModel
         }
 
         return rtrim($domain, '/') . URL::signedRoute('client.payment_receipt', [
-            'contact_key' => $this->client->contacts()->first()->contact_key,
+            'contact_key' => $this->linkContact()->contact_key,
             'payment_id' => $this->hashed_id,
         ], absolute: false);
+    }
+
+    /**
+     * The contact the receipt link is signed for. With restricted contacts this
+     * has to be one that may see the payment, otherwise the link leads nowhere.
+     */
+    private function linkContact(): ClientContact
+    {
+        $contacts = $this->client->contacts()->get();
+
+        return $contacts->first(fn (ClientContact $contact) => $contact->canViewInPortal($this)) ?? $contacts->first();
     }
 
     public function translate_entity(): string

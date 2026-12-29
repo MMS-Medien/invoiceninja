@@ -17,6 +17,7 @@ use App\Models\Invoice;
 use Livewire\Component;
 use App\Libraries\MultiDB;
 use Livewire\Attributes\On;
+use App\Models\ClientContact;
 use App\Models\CompanyGateway;
 use App\Services\Client\RFFService;
 use App\Utils\Traits\MakesHash;
@@ -162,7 +163,7 @@ class InvoicePay extends Component
 
         $invite = \App\Models\InvoiceInvitation::withTrashed()->find($this->invitation_id);
 
-        $invoices = $this->markPayableInvoicesSent($invite->contact->client_id);
+        $invoices = $this->markPayableInvoicesSent($invite->contact);
         // $payable_invoices = $this->buildPayableInvoicesPayload($invoices);
         $payable_invoices = ($this->getContext($invite->key)['payable_invoices'] ?? []) ?: $this->buildPayableInvoicesPayload($invoices);
 
@@ -315,7 +316,7 @@ class InvoicePay extends Component
             'entity_type' => 'invoice',
         ]);
 
-        $invoices = $this->loadPayableInvoices($invite->contact->client_id);
+        $invoices = $this->loadPayableInvoices($invite->contact);
 
         //required fields
         $this->terms_accepted = !$settings->show_accept_invoice_terms;
@@ -359,24 +360,26 @@ class InvoicePay extends Component
 
     }
 
-    private function loadPayableInvoices(int $client_id)
+    private function loadPayableInvoices(ClientContact $contact)
     {
         return Invoice::withTrashed()
             ->with('client')
             ->whereIn('id', $this->transformKeys($this->invoices))
-            ->where('client_id', $client_id)
+            ->where('client_id', $contact->client_id)
+            ->visibleToContact($contact)
             ->where('is_deleted', 0)
             ->get()
             ->filter(fn(Invoice $invoice) => $invoice->isPayable())
             ->values();
     }
 
-    private function markPayableInvoicesSent(int $client_id)
+    private function markPayableInvoicesSent(ClientContact $contact)
     {
         return Invoice::withTrashed()
             ->with('client')
             ->whereIn('id', $this->transformKeys($this->invoices))
-            ->where('client_id', $client_id)
+            ->where('client_id', $contact->client_id)
+            ->visibleToContact($contact)
             ->where('is_deleted', 0)
             ->get()
             ->map(function (Invoice $invoice): ?Invoice {

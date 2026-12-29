@@ -359,6 +359,10 @@ class InvitationController extends Controller
                             ->where('is_deleted', 0)
                             ->firstOrFail();
 
+        if (! $contact->canViewInPortal($payment)) {
+            return $this->render('generic.not_available', ['passed_account' => $contact->company->account, 'passed_company' => $contact->company]);
+        }
+
         abort_unless(auth()->guard('contact')->onceUsingId($contact->id), 404);
 
         return app(PaymentController::class)->showPayment($payment);

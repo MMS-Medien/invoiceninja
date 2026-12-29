@@ -12,8 +12,13 @@
 
 namespace Tests\Feature\ClientPortal;
 
+use App\DataMapper\InvoiceItem;
+use App\DataMapper\QuoteSync;
+use App\Livewire\Flow2\InvoicePay;
 use App\Livewire\InvoicesTable;
 use App\Livewire\PaymentsTable;
+use App\Livewire\QuoteOptions;
+use App\Livewire\SubscriptionsTable;
 use App\Models\Account;
 use App\Models\Client;
 use App\Models\ClientContact;
@@ -21,9 +26,16 @@ use App\Models\Company;
 use App\Models\Invoice;
 use App\Models\InvoiceInvitation;
 use App\Models\Payment;
+use App\Models\Quote;
+use App\Models\QuoteInvitation;
+use App\Models\RecurringInvoice;
+use App\Models\RecurringInvoiceInvitation;
+use App\Models\Subscription;
 use App\Models\User;
 use App\Services\Client\Statement;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\URL;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -238,5 +250,157 @@ class ContactRestrictionTest extends TestCase
             [$this->invoice_a->id, $this->invoice_b->id],
             $unrestricted->getInvoices()->pluck('id')->all()
         );
+    }
+
+    private function optionsQuoteFor(ClientContact $contact): Quote
+    {
+        $item = new InvoiceItem();
+        $item->product_key = 'optional';
+        $item->quantity = 1;
+        $item->cost = 10;
+        $item->is_optional = true;
+
+        $quote = Quote::factory()->create([
+            'user_id' => $contact->user_id,
+            'company_id' => $this->company->id,
+            'client_id' => $this->client->id,
+            'status_id' => Quote::STATUS_SENT,
+            'number' => 'restrict-quote',
+            'date' => now()->format('Y-m-d'),
+            'due_date' => now()->addMonth()->format('Y-m-d'),
+            'line_items' => [$item],
+            'sync' => new QuoteSync(),
+            'is_deleted' => false,
+        ]);
+
+        QuoteInvitation::factory()->create([
+            'user_id' => $contact->user_id,
+            'company_id' => $this->company->id,
+            'client_contact_id' => $contact->id,
+            'quote_id' => $quote->id,
+        ]);
+
+        return $quote;
+    }
+
+    public function testRestrictedContactCannotOpenForeignQuoteOptions(): void
+    {
+        $quote = $this->optionsQuoteFor($this->contact_b);
+
+        $this->actingAs($this->contact_a, 'contact');
+
+        Livewire::test(QuoteOptions::class, ['quote_id' => $quote->hashed_id])->assertOk();
+
+        $this->restrict(true);
+
+        $this->get(route('client.quote.options', ['quote' => $quote->hashed_id]))->assertStatus(403);
+
+        $this->expectException(ModelNotFoundException::class);
+
+        Livewire::test(QuoteOptions::class, ['quote_id' => $quote->hashed_id]);
+    }
+
+    public function testRestrictedContactCannotBulkApproveForeignQuote(): void
+    {
+        $quote = $this->optionsQuoteFor($this->contact_b);
+        $data = ['quotes' => [$quote->hashed_id], 'action' => 'approve'];
+
+        $this->actingAs($this->contact_a, 'contact');
+
+        $this->post(route('client.quotes.bulk'), $data)
+            ->assertRedirect(route('client.quote.options', $quote->hashed_id));
+
+        $this->restrict(true);
+
+        $this->post(route('client.quotes.bulk'), $data)
+            ->assertRedirect(route('client.quotes.index'));
+    }
+
+    public function testReceiptLinkIsSignedForAContactThatMaySeeThePayment(): void
+    {
+        $this->assertStringContainsString($this->contact_a->contact_key, $this->payment_b->fresh()->getLink());
+
+        $this->restrict(true);
+
+        $this->assertStringContainsString($this->contact_a->contact_key, $this->payment_a->fresh()->getLink());
+        $this->assertStringContainsString($this->contact_b->contact_key, $this->payment_b->fresh()->getLink());
+    }
+
+    public function testReceiptLinkOfForeignPaymentIsNotAvailable(): void
+    {
+        $url = URL::signedRoute('client.payment_receipt', [
+            'contact_key' => $this->contact_a->contact_key,
+            'payment_id' => $this->payment_b->hashed_id,
+        ], absolute: false);
+
+        $this->get($url)->assertOk()->assertViewIs('portal.ninja2020.payments.show');
+
+        $this->restrict(true);
+
+        $this->get($url)->assertOk()->assertViewIs('portal.ninja2020.generic.not_available');
+    }
+
+    public function testRestrictedContactCannotPullForeignInvoiceIntoPaymentFlow(): void
+    {
+        foreach ([$this->invoice_a, $this->invoice_b] as $invoice) {
+            $invoice->balance = 10;
+            $invoice->amount = 10;
+            $invoice->saveQuietly();
+        }
+
+        $invitation = $this->invoice_a->invitations()->first();
+        $params = [
+            'invoices' => [$this->invoice_a->hashed_id, $this->invoice_b->hashed_id],
+            'invitation_id' => $invitation->id,
+            'db' => $this->company->db,
+            'variables' => false,
+        ];
+
+        $this->actingAs($this->contact_a, 'contact');
+
+        $component = Livewire::test(InvoicePay::class, $params)->instance();
+        $this->assertCount(2, $component->getContext($invitation->key)['payable_invoices']);
+
+        $this->restrict(true);
+
+        $component = Livewire::test(InvoicePay::class, $params)->instance();
+        $payable = $component->getContext($invitation->key)['payable_invoices'];
+
+        $this->assertEquals([$this->invoice_a->hashed_id], array_column($payable, 'invoice_id'));
+    }
+
+    public function testRestrictedContactOnlySeesOwnSubscriptions(): void
+    {
+        foreach (['a' => $this->contact_a, 'b' => $this->contact_b] as $key => $contact) {
+            $subscription = Subscription::factory()->create([
+                'user_id' => $contact->user_id,
+                'company_id' => $this->company->id,
+                'name' => 'restrict-sub-' . $key,
+            ]);
+
+            $recurring = RecurringInvoice::factory()->create([
+                'user_id' => $contact->user_id,
+                'company_id' => $this->company->id,
+                'client_id' => $this->client->id,
+                'subscription_id' => $subscription->id,
+                'status_id' => RecurringInvoice::STATUS_ACTIVE,
+                'is_deleted' => false,
+            ]);
+
+            RecurringInvoiceInvitation::factory()->create([
+                'user_id' => $contact->user_id,
+                'company_id' => $this->company->id,
+                'client_contact_id' => $contact->id,
+                'recurring_invoice_id' => $recurring->id,
+            ]);
+        }
+
+        $this->restrict(true);
+
+        $this->actingAs($this->contact_a, 'contact');
+
+        Livewire::test(SubscriptionsTable::class, ['company_id' => $this->company->id, 'db' => $this->company->db])
+            ->assertSee('restrict-sub-a')
+            ->assertDontSee('restrict-sub-b');
     }
 }
