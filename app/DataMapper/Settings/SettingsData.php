@@ -474,6 +474,8 @@ class SettingsData
 
     public string $e_invoice_type = 'EN16931';
 
+    public string $e_invoice_seller_email = 'user'; //user, company
+
     public string $default_expense_payment_type_id = '0';
 
     public bool $enable_e_invoice = false;

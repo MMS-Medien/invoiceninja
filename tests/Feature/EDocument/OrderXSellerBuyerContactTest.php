@@ -82,6 +82,7 @@ class OrderXSellerBuyerContactTest extends TestCase
     private function setCompanyEmailSettings(string $email, ?string $seller_email): void
     {
         $settings = $this->company->settings;
+        $settings->name = 'Test Company';
         $settings->email = $email;
 
         if ($seller_email) {
@@ -90,6 +91,10 @@ class OrderXSellerBuyerContactTest extends TestCase
 
         $this->company->settings = $settings;
         $this->company->save();
+
+        // The fixture group carries a full copy of the company settings, which would win over the company.
+        $this->client->group_settings_id = null;
+        $this->client->save();
 
         $this->client->refresh();
         $this->quote->setRelation('client', $this->client);

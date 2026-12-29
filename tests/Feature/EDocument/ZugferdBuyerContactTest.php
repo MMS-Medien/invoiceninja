@@ -22,6 +22,7 @@ use App\Models\InvoiceInvitation;
 use Tests\MockAccountData;
 use App\DataMapper\InvoiceItem;
 use App\DataMapper\Tax\TaxModel;
+use App\DataMapper\Settings\SettingsData;
 use PHPUnit\Framework\Attributes\DataProvider;
 use App\Services\EDocument\Standards\ZugferdEDocument;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -146,6 +147,20 @@ class ZugferdBuyerContactTest extends TestCase
         $this->assertSame($this->invoice->user->email, $this->singleValue($xpath, '//ram:SellerTradeParty/ram:URIUniversalCommunication/ram:URIID'));
     }
 
+    public function testSellerEmailCanBeOverriddenOnClientLevel(): void
+    {
+        $this->setCompanyEmailSettings('company@example.com', null);
+
+        // Client and group requests pass their settings through this cast before saving.
+        $settings = (new SettingsData())->cast(['e_invoice_seller_email' => 'company'])->toObject();
+        $this->client->settings = $settings;
+        $this->client->save();
+
+        $xpath = $this->xpath($this->buildBuyerContactXml('Jane', 'Example'));
+
+        $this->assertSame('company@example.com', $this->singleValue($xpath, '//ram:SellerTradeParty/ram:URIUniversalCommunication/ram:URIID'));
+    }
+
     public function testBuyerContactUsesSelectedContact(): void
     {
         $selected = ClientContact::factory()->create([
@@ -238,6 +253,7 @@ class ZugferdBuyerContactTest extends TestCase
     private function setCompanyEmailSettings(string $email, ?string $seller_email): void
     {
         $settings = $this->company->settings;
+        $settings->name = 'Test Company';
         $settings->email = $email;
 
         if ($seller_email) {
@@ -246,6 +262,10 @@ class ZugferdBuyerContactTest extends TestCase
 
         $this->company->settings = $settings;
         $this->company->save();
+
+        // The fixture group carries a full copy of the company settings, which would win over the company.
+        $this->client->group_settings_id = null;
+        $this->client->save();
 
         $this->invoice->setRelation('company', $this->company);
     }
