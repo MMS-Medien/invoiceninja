@@ -44,38 +44,42 @@ class PurchaseOrderTransformer extends EntityTransformer
 
     public function includeActivities(PurchaseOrder $purchase_order)
     {
-        $transformer = new ActivityTransformer($this->serializer);
+        $transformer = new ActivityTransformer($this->serializer, $this->user);
 
         return $this->includeCollection($purchase_order->activities, $transformer, Activity::class);
     }
 
     public function includeInvitations(PurchaseOrder $purchase_order)
     {
-        $transformer = new PurchaseOrderInvitationTransformer($this->serializer);
+        $transformer = new PurchaseOrderInvitationTransformer($this->serializer, $this->user);
 
         return $this->includeCollection($purchase_order->invitations, $transformer, PurchaseOrderInvitation::class);
     }
 
     public function includeHistory(PurchaseOrder $purchase_order)
     {
-        $transformer = new PurchaseOrderHistoryTransformer($this->serializer);
+        $transformer = new PurchaseOrderHistoryTransformer($this->serializer, $this->user);
 
         return $this->includeCollection($purchase_order->history, $transformer, Backup::class);
     }
 
     public function includeDocuments(PurchaseOrder $purchase_order)
     {
-        $transformer = new DocumentTransformer($this->serializer);
+        $transformer = new DocumentTransformer($this->serializer, $this->user);
 
         return $this->includeCollection($purchase_order->documents, $transformer, Document::class);
     }
 
     public function includeClient(PurchaseOrder $purchase_order)
     {
-        $transformer = new ClientTransformer($this->serializer);
+        $transformer = new ClientTransformer($this->serializer, $this->user);
 
         if (!$purchase_order->client) {
             return null;
+        }
+
+        if ($this->user?->cannot('view', $purchase_order->client)) {
+            $transformer = new ClientProfileTransformer($this->serializer, $this->user);
         }
 
         return $this->includeItem($purchase_order->client, $transformer, Client::class);
@@ -83,9 +87,9 @@ class PurchaseOrderTransformer extends EntityTransformer
 
     public function includeInvoice(PurchaseOrder $purchase_order)
     {
-        $transformer = new InvoiceTransformer($this->serializer);
+        $transformer = new InvoiceTransformer($this->serializer, $this->user);
 
-        if (!$purchase_order->invoice) {
+        if (!$purchase_order->invoice || $this->user?->cannot('view', $purchase_order->invoice)) {
             return null;
         }
 
@@ -94,9 +98,9 @@ class PurchaseOrderTransformer extends EntityTransformer
 
     public function includeQuote(PurchaseOrder $purchase_order)
     {
-        $transformer = new QuoteTransformer($this->serializer);
+        $transformer = new QuoteTransformer($this->serializer, $this->user);
 
-        if (!$purchase_order->quote) {
+        if (!$purchase_order->quote || $this->user?->cannot('view', $purchase_order->quote)) {
             return null;
         }
 
@@ -105,9 +109,9 @@ class PurchaseOrderTransformer extends EntityTransformer
 
     public function includeExpense(PurchaseOrder $purchase_order)
     {
-        $transformer = new ExpenseTransformer($this->serializer);
+        $transformer = new ExpenseTransformer($this->serializer, $this->user);
 
-        if (!$purchase_order->expense) {
+        if (!$purchase_order->expense || $this->user?->cannot('view', $purchase_order->expense)) {
             return null;
         }
 
@@ -116,7 +120,7 @@ class PurchaseOrderTransformer extends EntityTransformer
 
     public function includeVendor(PurchaseOrder $purchase_order)
     {
-        $transformer = new VendorTransformer($this->serializer);
+        $transformer = new VendorTransformer($this->serializer, $this->user);
 
         if (!$purchase_order->vendor) {//@phpstan-ignore-line
             return null;
@@ -144,7 +148,7 @@ class PurchaseOrderTransformer extends EntityTransformer
             'updated_at' => (int) $purchase_order->updated_at,
             'archived_at' => (int) $purchase_order->deleted_at,
             'is_deleted' => (bool) $purchase_order->is_deleted,
-            'number' => $purchase_order->number ?: '',
+            'number' => (string) ($purchase_order->number ?? ''),
             'discount' => (float) $purchase_order->discount,
             'po_number' => $purchase_order->po_number ?: '',
             'date' => $purchase_order->date ?: '',
@@ -170,10 +174,7 @@ class PurchaseOrderTransformer extends EntityTransformer
             'footer' => $purchase_order->footer ?: '',
             'partial' => (float) ($purchase_order->partial ?: 0.0),
             'partial_due_date' => $purchase_order->partial_due_date ?: '',
-            'custom_value1' => (string) $purchase_order->custom_value1 ?: '',
-            'custom_value2' => (string) $purchase_order->custom_value2 ?: '',
-            'custom_value3' => (string) $purchase_order->custom_value3 ?: '',
-            'custom_value4' => (string) $purchase_order->custom_value4 ?: '',
+            ...$this->transformCustomValues($purchase_order),
             'has_tasks' => (bool) $purchase_order->has_tasks,
             'has_expenses' => (bool) $purchase_order->has_expenses,
             'custom_surcharge1' => (float) $purchase_order->custom_surcharge1,

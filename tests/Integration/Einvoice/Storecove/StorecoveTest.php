@@ -19,11 +19,14 @@ use App\Models\Company;
 use App\Models\Country;
 use App\Models\Invoice;
 use Tests\MockAccountData;
+use App\Jobs\Client\CheckVat;
 use App\Models\ClientContact;
 use App\DataMapper\InvoiceItem;
 use App\DataMapper\Tax\TaxModel;
 use App\DataMapper\ClientSettings;
 use App\DataMapper\CompanySettings;
+use Illuminate\Support\Facades\Queue;
+use Tests\Concerns\FakesStorecoveDiscovery;
 use App\Services\EDocument\Standards\Peppol;
 use Symfony\Component\Serializer\Serializer;
 use Symfony\Component\Serializer\Encoder\XmlEncoder;
@@ -48,6 +51,7 @@ class StorecoveTest extends TestCase
 {
     use MockAccountData;
     use DatabaseTransactions;
+    use FakesStorecoveDiscovery;
 
     private int $routing_id = 0;
 
@@ -87,6 +91,9 @@ class StorecoveTest extends TestCase
         $settings->country_id = Country::where('iso_3166_2', $params['company_country'] ?? 'DE')->first()->id;
         $settings->email = uniqid('testuser') . '@gmail.com';
         $settings->currency_id = '3';
+        $settings->city = 'Berlin';
+        $settings->postal_code = '10115';
+        $settings->phone = '+493012345678';
 
         $tax_data = new TaxModel();
         $tax_data->regions->EU->has_sales_above_threshold = $params['over_threshold'] ?? false;
@@ -418,6 +425,9 @@ class StorecoveTest extends TestCase
 
     public function testToSeReceiverFullPayloadUsesOrgnrAndSvefaktura()
     {
+        $this->fakeStorecoveDiscovery();
+        Queue::fake([CheckVat::class]);
+
         $this->routing_id = 290868;
 
         $scenario = [
@@ -2462,6 +2472,9 @@ class StorecoveTest extends TestCase
      */
     public function testBeClientWithInvalidIdNumberFallsBackToVatNumber(): void
     {
+        $this->fakeStorecoveDiscovery();
+        Queue::fake([CheckVat::class]);
+
         $this->routing_id = 290868;
 
         $scenario = [
@@ -2570,7 +2583,7 @@ class StorecoveTest extends TestCase
             'DK with id'        => ['DK', 'business', 'DK12345678', 'DK12345678', '', 'DK:DIGST', '12345678'],
             'EE with id'        => ['EE', 'business', 'EE123456789', '12345678', '', 'EE:CC', '12345678'],
             'NO with id'        => ['NO', 'business', 'NO123456789', '123456789', '', 'NO:ORG', '123456789'],
-            'FI with id'        => ['FI', 'business', 'FI12345678', '123456789012', '', 'FI:OVT', '123456789012'],
+            'FI with id'        => ['FI', 'business', 'FI12345678', '003712345678', '', 'FI:OVT2', '003712345678'],
             'LT with id'        => ['LT', 'business', 'LT123456789', '1234567', '', 'LT:LEC', '1234567'],
             'IS with id'        => ['IS', 'business', 'IS123456', '1234567890', '', 'IS:KTNR', '1234567890'],
             'CH with id'        => ['CH', 'business', 'CHE123456789MWST', 'CHE123456789', '', 'CH:UIDB', 'CHE123456789'],

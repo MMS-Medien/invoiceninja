@@ -14,6 +14,7 @@ namespace App\Http\ValidationRules\Quote;
 
 use App\Models\Client;
 use App\Utils\Traits\MakesHash;
+use Carbon\Carbon;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 
@@ -21,22 +22,28 @@ class IsExpiredRule implements ValidationRule
 {
     use MakesHash;
 
-    public function __construct(private ?int $client_id){}
+    public function __construct(private ?int $client_id) {}
 
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
 
-        if(!$value) {
+        if (!$value) {
             return;
         }
 
         $client = Client::withTrashed()->find($this->client_id);
 
-        if(!$client) {
+        if (!$client) {
             return;
         }
 
-        if(\Carbon\Carbon::parse($value)->addDay()->lte(now()->setTimezone($client->timezone()->name)->startOfDay())) {
+        $quote_valid_date = Carbon::parse($value)->toDateString();
+
+        $client_date_now = now()
+            ->setTimezone($client->timezone()->name)
+            ->toDateString();
+
+        if ($quote_valid_date < $client_date_now) {
             $fail(ctrans('texts.quote_due_date_expired'));
         }
 

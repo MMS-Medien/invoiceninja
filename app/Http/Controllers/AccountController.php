@@ -67,25 +67,6 @@ class AccountController extends BaseController
      */
     public function store(CreateAccountRequest $request)
     {
-
-        if ($request->has('cf-turnstile-response') && config('ninja.cloudflare.turnstile.secret')) {
-            $r = \Illuminate\Support\Facades\Http::post('https://challenges.cloudflare.com/turnstile/v0/siteverify', [
-                'secret' => config('ninja.cloudflare.turnstile.secret'),
-                'response' => $request->input('cf-turnstile-response'),
-                'remoteip' => $request->getClientIp(),
-            ]);
-
-            if ($r->successful()) {
-
-                if ($r->json()['success'] === true) {
-                    // Captcha passed
-                } else {
-                    return response()->json(['message' => 'Captcha Failed'], 400);
-                }
-            }
-
-        }
-
         if ($request->has('hash') && config('ninja.cloudflare.turnstile.secret')) {
 
             if (Secure::decrypt($request->input('hash')) !== $request->input('email')) {
@@ -94,7 +75,7 @@ class AccountController extends BaseController
 
         }
 
-        $account = (new CreateAccount($request->all(), $request->getClientIp()))->handle();
+        $account = (new CreateAccount($request->except('cf-turnstile'), $request->getClientIp()))->handle();
         if (! ($account instanceof Account)) {
             return $account;
         }
@@ -111,7 +92,7 @@ class AccountController extends BaseController
         $truth->setCompany($company_user->company);
         $truth->setCompanyToken($company_user->tokens()->where('user_id', $company_user->user_id)->where('company_id', $company_user->company_id)->first());
 
-        return $this->listResponse($cu);
+        return $this->miniLoadResponse($cu);
     }
 
     public function update(UpdateAccountRequest $request, Account $account)

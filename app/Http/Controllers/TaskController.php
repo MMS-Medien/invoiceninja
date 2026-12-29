@@ -526,28 +526,17 @@ class TaskController extends BaseController
     {
         /** @var \App\Models\User $user */
         $user = auth()->user();
-
         $action = $request->input('action');
-
         $ids = $request->input('ids');
 
-        $tasks = Task::withTrashed()->whereIn('id', $this->transformKeys($ids))->company();
+        $tasks = Task::withTrashed()->company()->whereIn('id', $ids)->get();
 
-        $_tasks = (clone $tasks);
+        $not_view_authorized = $tasks->filter(function ($task) use ($user) {
+            return $user->cannot('view', $task);
+        });
 
-        if ($request->action == 'bulk_update') {
-
-            $this->task_repo->bulkUpdate($tasks, $request->column, $request->new_value);
-
-            return $this->listResponse(Task::withTrashed()->whereIn('id', $this->transformKeys($ids))->company());
-
-        }
-
-        $tasks = $tasks->get();
-
-        if ($action == 'template' && $user->can('view', $tasks->first())) {
-
-            $hash_or_response = request()->boolean('send_email') ? 'email sent' : \Illuminate\Support\Str::uuid();
+        if ($action == 'template' && $not_view_authorized->isEmpty()) {
+            $hash_or_response = $request->boolean('send_email') ? 'email sent' : \Illuminate\Support\Str::uuid();
 
             TemplateAction::dispatch(
                 $tasks->pluck('hashed_id')->toArray(),
@@ -561,15 +550,29 @@ class TaskController extends BaseController
             );
 
             return response()->json(['message' => $hash_or_response], 200);
+        } elseif ($action == 'template') {
+            return response()->json(['message' => 'Access denied'], 403);
         }
 
-        $tasks->each(function ($task) use ($action, $user) {
-            if ($user->can('edit', $task)) {
-                $this->task_repo->{$action}($task);
-            }
+        $not_edit_authorized = $tasks->filter(function ($task) use ($user) {
+            return $user->cannot('edit', $task);
         });
 
-        return $this->listResponse(Task::withTrashed()->company()->whereIn('id', $this->transformKeys($ids)));
+        if ($action == 'bulk_update' && $not_edit_authorized->isEmpty()) {
+            $this->task_repo->bulkUpdate(Task::withTrashed()->company()->whereIn('id', $ids), $request->column, $request->new_value);
+
+            return $this->listResponse(Task::withTrashed()->whereIn('id', $ids)->company());
+        } elseif ($action == 'bulk_update') {
+            return response()->json(['message' => 'Access denied'], 403);
+        }
+
+        if ($not_edit_authorized->isEmpty()) {
+            $tasks->each(function ($task) use ($action) {
+                $this->task_repo->{$action}($task);
+            });
+        }
+
+        return $this->listResponse(Task::withTrashed()->company()->whereIn('id', $ids));
     }
 
     /**
@@ -674,34 +677,38 @@ class TaskController extends BaseController
      */
     public function sort(SortTaskRequest $request)
     {
-        $task_statuses = $request->input('status_ids');
-        $tasks = $request->input('task_ids');
+        $status_ids = $request->input('status_ids');
+        $task_ids = $request->input('task_ids');
 
         /** @var \App\Models\User $user */
         $user = auth()->user();
+        $company_id = $user->company()->id;
 
-        collect($task_statuses)->each(function ($task_status_hashed_id, $key) use ($user) {
-            $task_status = TaskStatus::query()->where('id', $this->decodePrimaryKey($task_status_hashed_id))
-                                     ->where('company_id', $user->company()->id)
-                                     ->withTrashed()
-                                     ->first();
+        collect($status_ids)->each(function ($task_status_id, $key) use ($company_id) {
+            $task_status = TaskStatus::query()
+                ->where('id', $task_status_id)
+                ->where('company_id', $company_id)
+                ->firstOrFail();
 
             $task_status->status_order = $key;
             $task_status->save();
         });
 
-        foreach ($tasks as $key => $task_list) {
-            $sort_status_id = $this->decodePrimaryKey($key);
-
-            foreach ($task_list as $_key => $task) {
-                $task_record = Task::query()->where('id', $this->decodePrimaryKey($task))
-                             ->where('company_id', $user->company()->id)
-                             ->withTrashed()
-                             ->first();
+        foreach ($task_ids as $sort_status_id => $task_list) {
+            foreach ($task_list as $_key => $task_id) {
+                $task_record = Task::query()
+                    ->where('id', $task_id)
+                    ->where('company_id', $company_id)
+                    ->withTrashed()
+                    ->firstOrFail();
 
                 $task_record->status_order = $_key;
                 $task_record->status_id = $sort_status_id;
-                $task_record->save();
+
+                if ($task_record->isDirty(['status_order', 'status_id'])) {
+                    $task_record->save();
+                }
+
             }
         }
 

@@ -77,7 +77,7 @@ class QuickbooksController extends BaseController
 
             $quickbooks = new QuickbooksService($company);
             $invoice = $quickbooks->invoice->check($invoice);
-            $transformer = new InvoiceTransformer($request->input('serializer'));
+            $transformer = new InvoiceTransformer($request->input('serializer'), $user);
 
             return $this->response([
                 ...$transformer->transform($invoice),
@@ -116,7 +116,7 @@ class QuickbooksController extends BaseController
             if (($current_status != $new_status) || ($current_status_message != $new_status_message)) {
                 event(new QuickbooksEntityStatusChanged('invoice', $invoice->hashed_id, $user));
             }
-            
+
         })->afterResponse();
 
         return response()->noContent();

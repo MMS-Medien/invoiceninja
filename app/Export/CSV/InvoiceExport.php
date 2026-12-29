@@ -13,9 +13,11 @@
 namespace App\Export\CSV;
 
 use App\Export\Decorators\Decorator;
+use App\Jobs\Entity\ZipEntity;
 use App\Libraries\MultiDB;
 use App\Models\Company;
 use App\Models\Invoice;
+use App\Models\User;
 use App\Transformers\InvoiceTransformer;
 use App\Utils\Ninja;
 use Illuminate\Database\Eloquent\Builder;
@@ -66,7 +68,7 @@ class InvoiceExport extends BaseExport
         $this->input['report_keys'] = array_merge($this->input['report_keys'], array_diff($this->forced_client_fields, $this->input['report_keys']));
 
         $has_invoice_number = in_array('invoice.number', $this->input['report_keys'], true);
-        $has_payment_column = count(array_filter($this->input['report_keys'], fn ($k) => is_string($k) && str_starts_with($k, 'payment.'))) > 0;
+        $has_payment_column = count(array_filter($this->input['report_keys'], fn($k) => is_string($k) && str_starts_with($k, 'payment.'))) > 0;
         $this->fan_out = $has_invoice_number && $has_payment_column;
 
         if ($this->fan_out) {
@@ -114,8 +116,30 @@ class InvoiceExport extends BaseExport
             $this->queuePdfs($query);
         }
 
+        if ($this->input['xml_email_attachment'] ?? false) {
+            $this->queueXmls($query);
+        }
+
         return $query;
 
+    }
+
+    private function queueXmls(Builder $query): void
+    {
+        $invoice_ids = $query->pluck('id');
+
+        if ($invoice_ids->isEmpty()) {
+            return;
+        }
+
+        $user = $this->company->owner();
+
+        if ($this->input['user_id'] ?? false) {
+            $user = User::where('account_id', $this->company->account_id)
+                ->find($this->input['user_id']) ?? $user;
+        }
+
+        ZipEntity::dispatch($invoice_ids, $this->company, $user, Invoice::class, xml_only: true);
     }
 
     public function returnJson()
@@ -245,7 +269,7 @@ class InvoiceExport extends BaseExport
             }
         }
 
-        $payment_keys = array_filter($keys, fn ($key): bool => is_string($key) && str_starts_with($key, 'payment.'));
+        $payment_keys = array_filter($keys, fn($key): bool => is_string($key) && str_starts_with($key, 'payment.'));
 
         if ($payment_keys !== []) {
             if ($this->fan_out) {
@@ -319,7 +343,7 @@ class InvoiceExport extends BaseExport
         }
 
         $query = $invoice->paymentables()
-            ->with(['payment' => fn ($q) => $q->withTrashed()]);
+            ->with(['payment' => fn($q) => $q->withTrashed()]);
 
         if (! ($this->input['include_deleted_applications'] ?? false)) {
             $query->whereNull('deleted_at');

@@ -27,6 +27,7 @@ use App\Models\Presenters\RecurringInvoicePresenter;
 use App\Models\Traits\HasTags;
 use App\Models\Traits\VisibleToContact;
 use App\Models\Traits\IndexableItems;
+
 /**
  * Class for Recurring Invoices.
  *
@@ -245,6 +246,7 @@ class RecurringInvoice extends BaseModel
     protected $casts = [
         'settings' => 'object',
         'line_items' => 'object',
+        'is_amount_discount' => 'bool',
         'backup' => 'object',
         'updated_at' => 'timestamp',
         'created_at' => 'timestamp',
@@ -294,7 +296,7 @@ class RecurringInvoice extends BaseModel
 
     public function toSearchableArray(): array
     {
-        
+
         $locale = $this->company->locale();
         App::setLocale($locale);
 
@@ -305,7 +307,7 @@ class RecurringInvoice extends BaseModel
             'user_id' => (string) $this->user_id,
             'assigned_user_id' => (string) $this->assigned_user_id,
             'number' => (string) $this->number,
-            'is_deleted' => (bool)$this->is_deleted,
+            'is_deleted' => (bool) $this->is_deleted,
             'amount' => (float) $this->amount,
             'balance' => (float) $this->balance,
             'due_date' => $this->due_date,

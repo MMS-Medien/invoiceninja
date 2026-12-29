@@ -173,7 +173,7 @@ class PdfConfiguration
     {
 
         // Fixes an issue where a PO has both a client and vendor associated.
-        if($this->entity_string == 'purchase_order'){
+        if ($this->entity_string == 'purchase_order') {
 
 
             $this->currency = $this->vendor->currency();
@@ -278,7 +278,7 @@ class PdfConfiguration
             throw new \Exception('Unable to resolve entity', 500);
         }
 
-        $this->setTaxMap($this->entity->calc()->getTaxMap());
+        $this->setTaxMap($this->entity->calc()->getTaxMapForDisplay());
         $this->setTotalTaxMap($this->entity->calc()->getTotalTaxMap());
 
         $this->path = $this->path . $this->entity->numberFormatter() . '.pdf';

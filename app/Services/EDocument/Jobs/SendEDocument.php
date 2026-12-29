@@ -71,6 +71,10 @@ class SendEDocument implements ShouldQueue
             return; // Model not found.
         }
 
+        if ($model instanceof \App\Models\Invoice && $model->isSelfBilled()) {
+            return;
+        }
+
         if (isset($model->backup->guid) && is_string($model->backup->guid) && strlen($model->backup->guid) > 3) {
             nlog("Already sent!");
             return; //Do not double send.
@@ -128,7 +132,7 @@ class SendEDocument implements ShouldQueue
         }
 
         // nlog($result['document']);
-        
+
         // ── Step 4: Assemble payload ──
         $payload = [
             'legal_entity_id' => $model->company->legal_entity_id,
@@ -179,7 +183,7 @@ class SendEDocument implements ShouldQueue
                         $model->company
                     )
                 )->handle();
-                
+
                 $this->writeActivity($model, Activity::EINVOICE_DELIVERY_FAILURE, data_get($r->json(), 'errors.0.details', 'Unhandled error, check logs'));
             }
 

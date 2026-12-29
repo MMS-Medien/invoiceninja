@@ -1,4 +1,5 @@
 <?php
+
 /**
  * Invoice Ninja (https://invoiceninja.com).
  *
@@ -8,6 +9,7 @@
  *
  * @license https://www.elastic.co/licensing/elastic-license
  */
+
 namespace App\Services\EDocument\Standards\Validation\Verifactu;
 
 use App\Services\EDocument\Standards\Verifactu\Models\Invoice;
@@ -59,7 +61,7 @@ class InvoiceValidator
         }
 
         // Check system NIF
-        if ($invoice->getSistemaInformatico() && $invoice->getSistemaInformatico()->getNif()) {
+        if ($invoice->getSistemaInformatico() && $invoice->getSistemaInformatico()->getNif()) { //@phpstan-ignore-line
             $nif = $invoice->getSistemaInformatico()->getNif();
             if (!$this->isValidNif($nif)) {
                 $errors[] = "Invalid system NIF format: {$nif}";

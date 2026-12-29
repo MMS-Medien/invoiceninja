@@ -55,14 +55,10 @@ class RouteServiceProvider extends ServiceProvider
         });
 
         RateLimiter::for('login', function (Request $request) {
-            if (Ninja::isSelfHost()) {
-                return Limit::none();
-            } else {
-                return [
-                    Limit::perMinute(4)->by($request->ip()),
-                    Limit::perMinute(10)->by($request->email ?? '')
-                ];
-            }
+            return [
+                Limit::perMinute(4)->by($request->ip()),
+                Limit::perMinute(4)->by($request->email ?? ''),
+            ];
         });
 
         RateLimiter::for('precheck', function (Request $request) {
@@ -71,7 +67,7 @@ class RouteServiceProvider extends ServiceProvider
             } else {
                 return [
                     Limit::perMinute(4)->by($request->ip()),
-                    Limit::perMinute(10)->by($request->email ?? '')
+                    Limit::perMinute(10)->by($request->email ?? ''),
                 ];
             }
         });
@@ -98,7 +94,7 @@ class RouteServiceProvider extends ServiceProvider
             if (Ninja::isSelfHost()) {
                 return Limit::none();
             } else {
-                
+
                 $limits = [
                     Limit::perMinute(200)->by($request->ip()),
                 ];
@@ -106,7 +102,7 @@ class RouteServiceProvider extends ServiceProvider
                 if ($token = $request->header('X-API-TOKEN')) {
                     $limits[] = Limit::perMinute(200)->by(sha1($token));
                 }
-                
+
                 return $limits;
 
             }
@@ -125,7 +121,7 @@ class RouteServiceProvider extends ServiceProvider
                 return Limit::none();
             }
 
-            $identity = $request->user()?->email
+            $identity = $request->user()->email
                 ?? $request->input('email')
                 ?? $request->ip();
 
@@ -135,12 +131,39 @@ class RouteServiceProvider extends ServiceProvider
             ];
         });
 
+        RateLimiter::for('support-messages', function (Request $request) {
+            $identity = $request->user()->email
+                ?? $request->input('email')
+                ?? $request->ip();
+
+            return [
+                Limit::perMinute(1)->by($identity),
+                Limit::perDay(10)->by($identity),
+            ];
+        });
+
         RateLimiter::for('honeypot', function (Request $request) {
             return Limit::perMinute(2)->by($request->ip());
         });
 
         RateLimiter::for('portal', function (Request $request) {
             return Limit::perMinute(15)->by($request->ip());
+        });
+
+        RateLimiter::for('portal-otp-entry', function (Request $request) {
+            return Limit::perMinute(30)->by($request->ip());
+        });
+
+        RateLimiter::for('portal-otp-show', function (Request $request) {
+            return Limit::perMinute(30)->by($request->ip());
+        });
+
+        RateLimiter::for('portal-otp-send', function (Request $request) {
+            return Limit::perMinute(10)->by($request->ip());
+        });
+
+        RateLimiter::for('portal-otp-verify', function (Request $request) {
+            return Limit::perMinute(10)->by($request->ip());
         });
 
         RateLimiter::for('portal-login', function (Request $request) {
@@ -188,7 +211,7 @@ class RouteServiceProvider extends ServiceProvider
 
             return [
                 Limit::perMinute(4)->by($request->ip()),
-                Limit::perMinute(6)->by($request->input('email') ?? ''),
+                Limit::perMinute(2)->by($request->input('email') ?? ''),
             ];
         });
 
@@ -233,7 +256,6 @@ class RouteServiceProvider extends ServiceProvider
 
         $this->mapClientApiRoutes();
 
-        $this->mapShopApiRoutes();
     }
 
     /**
@@ -289,13 +311,6 @@ class RouteServiceProvider extends ServiceProvider
         Route::prefix('')
              ->middleware('client')
              ->group(base_path('routes/client.php'));
-    }
-
-    protected function mapShopApiRoutes()
-    {
-        Route::prefix('')
-             ->middleware('shop')
-             ->group(base_path('routes/shop.php'));
     }
 
     protected function mapVendorsApiRoutes()

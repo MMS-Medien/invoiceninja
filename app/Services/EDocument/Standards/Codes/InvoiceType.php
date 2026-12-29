@@ -1,4 +1,5 @@
 <?php
+
 /**
  * Invoice Ninja (https://invoiceninja.com).
  *
@@ -8,11 +9,11 @@
  *
  * @license https://www.elastic.co/licensing/elastic-license
  */
+
 namespace App\Services\EDocument\Standards\Codes;
 
 class InvoiceType
 {
-
     /** @var array $InvoiceTypeCodes */
     private array $InvoiceTypeCodes = [
         "380" => "Commercial invoice",
@@ -25,7 +26,6 @@ class InvoiceType
         "84" => "Invoice for cross border services",
         "82" => "Simplified invoice",
         "80" => "Debit note",
-        "875" => "Self-billed credit note",
         "896" => "Debit note related to self-billed invoice",
-        ];
+    ];
 }

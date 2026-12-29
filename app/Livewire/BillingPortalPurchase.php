@@ -409,7 +409,7 @@ class BillingPortalPurchase extends Component
             'contact_last_name' => ['required'],
             'client_city' => ['required'],
             'client_postal_code' => ['required'],
-            'contact_email' => ['required', 'email'],
+            'contact_email' => ['required', 'email:rfc', $this->contact->uniqueEmailRule()],
         ]);
 
         $this->contact->first_name = $validated['contact_first_name'];
@@ -432,7 +432,7 @@ class BillingPortalPurchase extends Component
      * @param $company_gateway_id
      * @param $gateway_type_id
      */
-    public function handleMethodSelectingEvent($company_gateway_id, $gateway_type_id, $is_paypal = false)
+    public function handleMethodSelectingEvent($company_gateway_id, $gateway_type_id)
     {
         $this->company_gateway_id = $company_gateway_id;
         $this->payment_method_id = $gateway_type_id;
@@ -491,7 +491,7 @@ class BillingPortalPurchase extends Component
             }
 
             if (config('ninja.ninja_default_company_id') == $this->subscription->company_id && in_array($this->subscription->service()->products()->first()?->product_key, ['peppol_500','peppol_1000','selfhost_peppol_500','selfhost_peppol_1000'])) {
-                $context = $this->subscription->service()->products()->first()?->product_key;
+                $context = $this->subscription->service()->products()->first()->product_key ?? '';
             }
 
             Cache::put($this->hash, [

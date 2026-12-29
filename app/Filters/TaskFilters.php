@@ -128,7 +128,7 @@ class TaskFilters extends QueryFilters
 
     public function overdue(?string $overdue = ''): Builder
     {
-        if($overdue !== 'true') {
+        if ($overdue !== 'true') {
             return $this->builder;
         }
 
@@ -154,14 +154,14 @@ class TaskFilters extends QueryFilters
     {
         $sort_col = explode('|', $sort);
 
-        if (!is_array($sort_col) || 
-        count($sort_col) != 2 || 
-        (!in_array($sort_col[0], \Illuminate\Support\Facades\Schema::getColumnListing('tasks')) && 
-        !str_starts_with($sort_col[0], 'client.') && 
-        !str_starts_with($sort_col[0], 'contact.') &&
-        !str_starts_with($sort_col[0], 'date') && 
-        !str_starts_with($sort_col[0], 'task_tag_ids') && 
-        !str_starts_with($sort_col[0], 'documents'))) {
+        if (!is_array($sort_col)
+        || count($sort_col) != 2
+        || (!in_array($sort_col[0], \Illuminate\Support\Facades\Schema::getColumnListing('tasks'))
+        && !str_starts_with($sort_col[0], 'client.')
+        && !str_starts_with($sort_col[0], 'contact.')
+        && !str_starts_with($sort_col[0], 'date')
+        && !str_starts_with($sort_col[0], 'task_tag_ids')
+        && !str_starts_with($sort_col[0], 'documents'))) {
             return $this->builder;
         }
 
@@ -209,7 +209,7 @@ class TaskFilters extends QueryFilters
             ->select('tasks.*')
             ->groupBy('tasks.id')
             ->orderByRaw('CASE WHEN GROUP_CONCAT(tags.name) IS NULL THEN 1 ELSE 0 END')
-            ->orderByRaw('GROUP_CONCAT(tags.name ORDER BY tags.name SEPARATOR ",") '.$dir);
+            ->orderByRaw('GROUP_CONCAT(tags.name ORDER BY tags.name SEPARATOR ",") ' . $dir);
         }
 
         /** Relationship sorting - clients */
@@ -254,7 +254,12 @@ class TaskFilters extends QueryFilters
         }
 
         if ($sort_col[0] == 'number') {
-            return $this->builder->orderByRaw("REGEXP_REPLACE(number,'[^0-9]+','')+0 " . $dir);
+            return $this->builder->orderByRaw("
+            (CASE
+                WHEN tasks.number REGEXP '^[0-9]+[[:space:]]+[(]'
+                    THEN REGEXP_SUBSTR(tasks.number, '^[0-9]+')
+                ELSE REGEXP_REPLACE(tasks.number, '[^0-9]+', '')
+            END)+0 " . $dir);
         }
 
         return $this->builder->orderBy($sort_col[0], $dir);
@@ -297,11 +302,10 @@ class TaskFilters extends QueryFilters
 
 
     /**
-     * Tasks whose coarse activity span overlaps a calendar window (e.g. one month).
+     * Tasks whose calculated start date falls within an inclusive calendar window.
+     * Also includes running tasks that started before the window.
      *
      * Pass the window bounds as Y-m-d,Y-m-d — typically first and last day of month X.
-     * Task span: calculated_start_date .. today (running) or DATE(updated_at).
-     * Intersection: task_start <= window_end AND task_end >= window_start.
      */
     public function activity_dates(string $activity_dates = ''): Builder
     {
@@ -326,16 +330,15 @@ class TaskFilters extends QueryFilters
             return $this->builder;
         }
 
-        $today = now()->setTimezone(auth()->user()->company()->timezone()->name ?? 'UTC')->toDateString();
-
         return $this->builder
-            ->whereNotNull('calculated_start_date')
             ->where('calculated_start_date', '!=', '0000-00-00')
-            ->where('calculated_start_date', '<=', $window_end)
-            ->whereRaw(
-                '(CASE WHEN tasks.is_running = 1 THEN ? ELSE DATE(tasks.updated_at) END) >= ?',
-                [$today, $window_start]
-            );
+            ->where(function ($query) use ($window_start, $window_end) {
+                $query->whereBetween('calculated_start_date', [$window_start, $window_end])
+                    ->orWhere(function ($running_query) use ($window_start) {
+                        $running_query->where('is_running', true)
+                            ->where('calculated_start_date', '<', $window_start);
+                    });
+            });
     }
 
     /**

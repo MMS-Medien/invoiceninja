@@ -68,8 +68,21 @@ class BraintreePaymentDriver extends BaseDriver
         return $this;
     }
 
+    public function resolveStoredToken(string $token, int $gateway_type_id): ClientGatewayToken
+    {
+        return ClientGatewayToken::query()
+            ->where('company_id', $this->company_gateway->company_id)
+            ->where('company_gateway_id', $this->company_gateway->id)
+            ->where('client_id', $this->client->id)
+            ->where('gateway_type_id', $gateway_type_id)
+            ->where('token', $token)
+            ->firstOrFail();
+    }
+
     public function setPaymentMethod($payment_method_id)
     {
+        abort_unless(isset(self::$methods[$payment_method_id]), 404);
+
         $class = self::$methods[$payment_method_id];
 
         $this->payment_method = new $class($this);
@@ -152,6 +165,9 @@ class BraintreePaymentDriver extends BaseDriver
         ];
 
         SystemLogger::dispatch(['server_response' => $result, 'data' => $data], SystemLog::CATEGORY_GATEWAY_RESPONSE, SystemLog::EVENT_GATEWAY_FAILURE, SystemLog::TYPE_BRAINTREE, $this->client, $this->client->company);
+
+        throw new \App\Exceptions\PaymentFailed('Could not create customer', 400);
+
     }
 
     private function searchByEmail()
@@ -238,8 +254,12 @@ class BraintreePaymentDriver extends BaseDriver
                 'submitForSettlement' => true,
             ],
             'taxAmount' => $total_taxes,
-            'purchaseOrderNumber' => substr($invoice->po_number ?? $invoice->number, 0, 16),
+            'purchaseOrderNumber' => substr($invoice->po_number ?? $invoice->number ?? '', 0, 16),
         ];
+
+        if ($this->company_gateway->getConfigField('merchantAccountId')) {
+            $data['merchantAccountId'] = $this->company_gateway->getConfigField('merchantAccountId');
+        }
 
         $data = array_merge($data, $this->getLevel23Data($payment_hash));
 
@@ -248,10 +268,14 @@ class BraintreePaymentDriver extends BaseDriver
         if ($result->success) {
 
             $data = [
-                'payment_type' => PaymentType::parseCardType(strtolower($result->transaction->creditCard['cardType'])),
+                'payment_type' => match ((int) $cgt->gateway_type_id) {
+                    GatewayType::PAYPAL => PaymentType::PAYPAL,
+                    GatewayType::BANK_TRANSFER => PaymentType::ACH,
+                    default => PaymentType::parseCardType(strtolower($result->transaction->creditCard['cardType'])),
+                },
                 'amount' => $amount,
                 'transaction_reference' => $result->transaction->id,
-                'gateway_type_id' => GatewayType::CREDIT_CARD,
+                'gateway_type_id' => (int) $cgt->gateway_type_id,
             ];
 
             $this->confirmGatewayFee($data);
@@ -466,13 +490,13 @@ class BraintreePaymentDriver extends BaseDriver
 
         nlog('braintree webhook');
 
-        if($webhookNotification){ //@phpstan-ignore-line
+        if ($webhookNotification) { //@phpstan-ignore-line
             nlog($webhookNotification);
         }
 
         $message = $webhookNotification->kind; // "subscription_went_past_due"
 
-        if($message){
+        if ($message) {
             nlog($message);
         }
 
